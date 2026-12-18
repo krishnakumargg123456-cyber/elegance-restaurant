@@ -1,0 +1,155 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-midnight: #0B0614;
+  --color-deep-purple: #3B0F7A;
+  --color-electric-violet: #7C3AED;
+  --color-warm-orange: #FF7A1A;
+  --color-coral: #FF5A5F;
+  --color-charcoal: #241A33;
+  --color-emerald-brand: #10B981;
+  --color-amber-brand: #F59E0B;
+  --color-info-blue: #2563EB;
+
+  --color-cream: #F6EFE4;
+  --color-cream-soft: #FAF5ED;
+  --color-cream-deep: #EFE5D5;
+  --color-espresso: #2B1710;
+  --color-espresso-soft: #44261B;
+  --color-terracotta: #B4532A;
+  --color-terracotta-dark: #933F1D;
+
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-outfit: "Outfit", "Manrope", system-ui, sans-serif;
+  --font-display: "Playfair Display", Georgia, serif;
+  --font-ultra: "Ultra", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #F6EFE4;
+    color: #2B1710;
+    scroll-behavior: smooth;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid #B4532A;
+    outline-offset: 2px;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-ultra), Georgia, serif;
+  letter-spacing: -0.01em;
+}
+
+.font-luxury {
+  font-family: var(--font-display), Georgia, serif;
+  letter-spacing: -0.015em;
+}
+
+.font-elegance-body {
+  font-family: "Inter", var(--font-sans), system-ui, sans-serif;
+}
+
+.font-outfit {
+  font-family: var(--font-outfit), "Manrope", sans-serif;
+}
+
+.soft-card {
+  box-shadow: 0 18px 42px rgba(43, 23, 16, 0.08), 0 2px 8px rgba(43, 23, 16, 0.04);
+}
+
+.plate-frame {
+  background: conic-gradient(
+    from 210deg,
+    #eadfce 0%,
+    #fff 28%,
+    #d9822b 36%,
+    #fff 44%,
+    #eadfce 100%
+  );
+  box-shadow: 0 22px 46px rgba(43, 23, 16, 0.14), 0 4px 12px rgba(43, 23, 16, 0.08);
+}
+
+@keyframes marquee-left {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+@keyframes marquee-right {
+  0% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.animate-marquee-left {
+  animation: marquee-left 38s linear infinite;
+}
+
+.animate-marquee-right {
+  animation: marquee-right 42s linear infinite;
+}
+
+.marquee-row:hover .animate-marquee-left,
+.marquee-row:hover .animate-marquee-right,
+.marquee-row:focus-within .animate-marquee-left,
+.marquee-row:focus-within .animate-marquee-right {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee-left,
+  .animate-marquee-right {
+    animation: none !important;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Custom subtle scrollbars aligned with Masala Theory espresso & cream palette */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #EFE5D5;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(43, 23, 16, 0.25);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #B4532A;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

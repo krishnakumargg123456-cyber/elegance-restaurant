@@ -1,0 +1,439 @@
+import { useState } from 'react';
+import { Check, LogOut, Send } from 'lucide-react';
+import { apiRequest } from '../../lib/api';
+import type { UserProfile } from '../../types/sanju';
+import { GalleryPanel, WebsiteContentPanel } from '../dashboards/EleganceManagementPanels';
+import type { AdminNotificationRow } from './AdminPortalLayout';
+
+/* ============================================================================
+ * 1. NOTIFICATIONS & GUEST BROADCAST VIEW
+ * ============================================================================ */
+export function AdminNotificationsView({
+  notifications,
+  onRefresh,
+  onMarkRead,
+  onNotify,
+}: {
+  notifications: AdminNotificationRow[];
+  onRefresh: () => void;
+  onMarkRead: (id: string) => void;
+  onNotify: (type: 'success' | 'error' | 'info', text: string) => void;
+}) {
+  const [title, setTitle] = useState('');
+  const [message, setMessage] = useState('');
+  const [category, setCategory] = useState<'OFFER' | 'ORDER' | 'RESERVATION' | 'GENERAL'>('OFFER');
+  const [sending, setSending] = useState(false);
+
+  async function sendBroadcast(e: React.FormEvent) {
+    e.preventDefault();
+    setSending(true);
+    try {
+      const res = await apiRequest<{ sentCount: number }>('/api/elegance/admin/notify-customer', {
+        method: 'POST',
+        body: {
+          broadcastAllCustomers: true,
+          title,
+          message,
+          category,
+        },
+      });
+      setTitle('');
+      setMessage('');
+      onNotify('success', `Notification dispatched to ${res.sentCount} guest account(s).`);
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to broadcast.');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="font-luxury text-2xl sm:text-3xl text-[#111111]">
+          Notifications &amp; Guest Alerts
+        </h1>
+        <p className="text-xs text-[#74785A] mt-0.5">
+          Operational dining alerts and registered guest broadcast announcements
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-luxury text-xl text-[#111111]">Operational Alerts Feed</h2>
+            <button
+              type="button"
+              onClick={onRefresh}
+              className="text-xs font-medium text-[#9C7632] hover:text-[#111111] cursor-pointer"
+            >
+              Refresh
+            </button>
+          </div>
+          {notifications.length === 0 ? (
+            <p className="text-xs text-[#74785A] py-4">No active operational alerts.</p>
+          ) : (
+            <div className="divide-y divide-[#E7E0D3]/65 text-xs">
+              {notifications.map((n) => (
+                <div key={n.id} className="py-3 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-[#111111]">{n.title}</p>
+                    <p className="text-[#74785A] mt-0.5">{n.message}</p>
+                    <span className="text-[10px] text-[#74785A]/80 block mt-1">
+                      {n.category || 'GENERAL'} · {String(n.created_at || '').slice(0, 16)}
+                    </span>
+                  </div>
+                  {!n.is_read && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkRead(n.id)}
+                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-[#C6A15B]/40 px-2.5 py-1 text-[11px] text-[#9C7632] cursor-pointer"
+                    >
+                      <Check className="h-3 w-3" />
+                      <span>Mark Read</span>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <form
+          onSubmit={sendBroadcast}
+          className="rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4 h-fit"
+        >
+          <div>
+            <h2 className="font-luxury text-xl text-[#111111]">Send Guest Notification</h2>
+            <p className="text-xs text-[#74785A] mt-1">
+              Deliver seasonal tasting menu invitations or offers to registered diner accounts.
+            </p>
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-[#242424] mb-1">Category</label>
+            <select
+              value={category}
+              onChange={(e) =>
+                setCategory(e.target.value as 'OFFER' | 'ORDER' | 'RESERVATION' | 'GENERAL')
+              }
+              className="w-full rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 py-2 text-xs"
+            >
+              <option value="OFFER">Special Offer / Seasonal Menu</option>
+              <option value="RESERVATION">Reservation &amp; Dining Update</option>
+              <option value="ORDER">Order Service Update</option>
+              <option value="GENERAL">General Announcement</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-[#242424] mb-1">Headline</label>
+            <input
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Weekend Chef's Tasting Menu Now Open"
+              className="w-full rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-[#242424] mb-1">Message</label>
+            <textarea
+              rows={3}
+              required
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              placeholder="Enjoy complimentary saffron welcome elixir on table bookings..."
+              className="w-full rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 py-2 text-xs"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={sending}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#111111] px-4 py-2.5 text-xs font-semibold text-[#F8F5EF] cursor-pointer"
+          >
+            <Send className="h-3.5 w-3.5 text-[#C6A15B]" />
+            <span>{sending ? 'Dispatching...' : 'Broadcast to Guest Accounts'}</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 2. WEBSITE CONTENT & GALLERY VIEW
+ * ============================================================================ */
+export function AdminWebsiteView({
+  canEditWebsite,
+  canEditGallery,
+  onNotify,
+}: {
+  canEditWebsite: boolean;
+  canEditGallery: boolean;
+  onNotify: (type: 'success' | 'error', text: string) => void;
+}) {
+  const [subTab, setSubTab] = useState<'copy' | 'gallery'>(canEditWebsite ? 'copy' : 'gallery');
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="font-luxury text-2xl sm:text-3xl text-[#111111]">
+            Website Copy &amp; Photo Gallery
+          </h1>
+          <p className="text-xs text-[#74785A] mt-0.5">
+            Manage public storefront copy, dining hours, SEO tags, and photography showcase
+          </p>
+        </div>
+
+        <div className="inline-flex items-center gap-1 rounded-xl border border-[#E7E0D3] bg-white p-1 self-start">
+          {canEditWebsite && (
+            <button
+              type="button"
+              onClick={() => setSubTab('copy')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                subTab === 'copy' ? 'bg-[#111111] text-[#F8F5EF]' : 'text-[#74785A]'
+              }`}
+            >
+              Website Content
+            </button>
+          )}
+          {canEditGallery && (
+            <button
+              type="button"
+              onClick={() => setSubTab('gallery')}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                subTab === 'gallery' ? 'bg-[#111111] text-[#F8F5EF]' : 'text-[#74785A]'
+              }`}
+            >
+              Photo Gallery
+            </button>
+          )}
+        </div>
+      </div>
+
+      {subTab === 'copy' && canEditWebsite && <WebsiteContentPanel onNotify={onNotify} />}
+      {subTab === 'gallery' && canEditGallery && <GalleryPanel onNotify={onNotify} />}
+    </div>
+  );
+}
+
+/* ============================================================================
+ * 3. GOVERNANCE SETTINGS & ADMIN PROFILE VIEWS
+ * ============================================================================ */
+export function AdminSettingsView({
+  settingsReadOnly,
+  canEditWebsite,
+  onOpenWebsite,
+  onRevokeOthers,
+  onNavigate,
+}: {
+  settingsReadOnly: Record<string, unknown> | null;
+  canEditWebsite: boolean;
+  onOpenWebsite: () => void;
+  onRevokeOthers: () => void;
+  onNavigate: (path: string) => void;
+}) {
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="font-luxury text-2xl sm:text-3xl text-[#111111]">Settings &amp; Governance</h1>
+        <p className="text-xs text-[#74785A] mt-0.5">
+          Restaurant operational defaults and security controls
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4">
+          <h2 className="font-luxury text-xl text-[#111111]">Restaurant Governance Summary</h2>
+          <p className="text-xs text-[#74785A]">
+            Financial tax rates, payment gateways, and role permissions are governed by the Restaurant
+            Owner. Update editorial copy and dining hours in Website Content.
+          </p>
+          {settingsReadOnly && (
+            <div className="rounded-xl bg-[#FAF8F4] p-4 text-xs space-y-2">
+              <p>
+                <strong>Brand:</strong> {String(settingsReadOnly.restaurant_name || 'ÉLÉGANCE')}
+              </p>
+              <p>
+                <strong>GST Rate:</strong>{' '}
+                {(Number(settingsReadOnly.gst_rate_bps || 500) / 100).toFixed(1)}%
+              </p>
+              <p>
+                <strong>Slot Capacity:</strong>{' '}
+                {Number(settingsReadOnly.max_guests_per_slot || 48)} Guests / Slot
+              </p>
+              <p>
+                <strong>Contact:</strong> {String(settingsReadOnly.phone || '')} ·{' '}
+                {String(settingsReadOnly.email || '')}
+              </p>
+            </div>
+          )}
+          {canEditWebsite && (
+            <button
+              type="button"
+              onClick={onOpenWebsite}
+              className="rounded-xl bg-[#111111] px-4 py-2 text-xs font-semibold text-[#F8F5EF] cursor-pointer"
+            >
+              Edit Website Content &amp; Hours
+            </button>
+          )}
+        </div>
+
+        <div className="rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4">
+          <h2 className="font-luxury text-xl text-[#111111]">Admin Security Controls</h2>
+          <p className="text-xs text-[#74785A]">
+            Manage active browser sessions or initiate a credential reset.
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="button"
+              onClick={onRevokeOthers}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#9E2A2B]/35 px-4 py-2 text-xs font-medium text-[#9E2A2B] hover:bg-[#9E2A2B]/8 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Sign Out Other Devices</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/forgot-password')}
+              className="rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#111111] cursor-pointer"
+            >
+              Change / Reset Password
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function AdminProfileView({
+  user,
+  sessionData,
+  onNavigate,
+  onRevokeOthers,
+}: {
+  user: UserProfile;
+  sessionData: {
+    sessions: Array<Record<string, unknown>>;
+    recentActivity: Array<Record<string, unknown>>;
+  } | null;
+  onNavigate: (path: string) => void;
+  onRevokeOthers: () => void;
+}) {
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="font-luxury text-2xl sm:text-3xl text-[#111111]">Admin Profile</h1>
+        <p className="text-xs text-[#74785A] mt-0.5">
+          Authorized identity, granted capabilities, and active device sessions
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4">
+          <div className="flex items-center gap-4">
+            {user.avatarUrl ? (
+              <img
+                src={user.avatarUrl}
+                alt={user.full_name}
+                referrerPolicy="no-referrer"
+                className="h-14 w-14 rounded-xl object-cover border border-[#C6A15B]/40"
+              />
+            ) : (
+              <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-[#111111] font-luxury text-xl text-[#C6A15B]">
+                {user.full_name.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+            <div>
+              <h2 className="font-luxury text-xl text-[#111111]">{user.full_name}</h2>
+              <p className="text-xs text-[#74785A]">
+                {user.email} {user.phone ? `· ${user.phone}` : ''}
+              </p>
+              <p className="text-[11px] font-semibold text-[#9C7632] mt-0.5">
+                {user.role} · Active
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#74785A] mb-2">
+              Granted Permissions
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {user.permissions.map((perm) => (
+                <span
+                  key={perm}
+                  className="rounded-lg bg-[#FAF8F4] border border-[#E7E0D3] px-2.5 py-1 text-[11px] font-mono text-[#111111]"
+                >
+                  {perm}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => onNavigate('/profile-setup')}
+              className="rounded-xl bg-[#111111] px-4 py-2 text-xs font-semibold text-[#F8F5EF] cursor-pointer"
+            >
+              Update Photo &amp; Contact
+            </button>
+            <button
+              type="button"
+              onClick={onRevokeOthers}
+              className="rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-4 py-2 text-xs font-medium text-[#111111] cursor-pointer"
+            >
+              Revoke Other Sessions
+            </button>
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4">
+          <h2 className="font-luxury text-xl text-[#111111]">Active Sessions &amp; Activity</h2>
+          <div className="space-y-2 text-xs">
+            {(sessionData?.sessions || []).map((s) => (
+              <div
+                key={String(s.id)}
+                className="flex items-center justify-between rounded-xl bg-[#FAF8F4] px-3.5 py-2.5"
+              >
+                <div>
+                  <p className="font-semibold text-[#111111]">
+                    {String(s.device_label || 'Web Client')}{' '}
+                    {Boolean(s.isCurrent) && (
+                      <span className="text-[11px] text-[#9C7632] font-semibold ml-1">
+                        (Current)
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-[11px] text-[#74785A] tabular-nums">
+                    IP {String(s.ip_address || '—')} · Last active{' '}
+                    {String(s.last_seen_at || '').slice(0, 16)}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="pt-2 border-t border-[#E7E0D3] space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#74785A]">
+              Recent Actions
+            </p>
+            <div className="divide-y divide-[#E7E0D3]/65 text-xs">
+              {(sessionData?.recentActivity || []).slice(0, 6).map((act) => (
+                <div key={String(act.id)} className="py-2 flex justify-between gap-2">
+                  <span className="font-mono text-[11px] text-[#111111]">{String(act.action)}</span>
+                  <span className="text-[11px] text-[#74785A] tabular-nums">
+                    {String(act.created_at).slice(0, 16)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

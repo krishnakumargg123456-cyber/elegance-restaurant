@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Allow: /legal/
+Disallow: /super-admin
+Disallow: /owner
+Disallow: /manager
+Disallow: /kitchen
+Disallow: /staff
+Disallow: /pos
+Disallow: /api/
+
+Sitemap: /sitemap.xml

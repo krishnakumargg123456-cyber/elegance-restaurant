@@ -1,0 +1,2100 @@
+# SANJU — RESTAURANT OWNER DASHBOARD
+## Complete Enterprise-Grade Restaurant Management System
+### Master UI/UX Design + Full-Stack Development Prompt
+
+Act as a world-class SaaS product architect, restaurant technology specialist, senior UI/UX designer, full-stack developer, database architect and security engineer.
+
+Your task is to design and implement the complete **SANJU Restaurant Owner Dashboard**.
+
+This is the central business management system through which an individual restaurant owner can control, monitor and manage every aspect of their own restaurant.
+
+The dashboard must feel like a professional restaurant's private digital headquarters — not a generic admin template.
+
+Build a complete, responsive, production-oriented system with real backend integration.
+
+---
+
+# 1. CORE PRODUCT VISION
+
+**Brand:** SANJU  
+**Product:** Smart Restaurant Management Platform  
+**Dashboard:** Restaurant Owner Control Center
+
+The Restaurant Owner must be able to manage their complete restaurant business from one dashboard.
+
+The Owner should be able to see:
+
+- Complete restaurant information.
+- Business performance.
+- Daily sales and revenue.
+- Live orders.
+- Menu and food items.
+- Restaurant tables and floor layout.
+- QR ordering.
+- Kitchen operations.
+- Waiters and service staff.
+- Employees and permissions.
+- POS and billing.
+- Payments and transactions.
+- Customers and customer history.
+- Inventory and stock.
+- Suppliers and purchasing.
+- Discounts and promotions.
+- Loyalty and rewards.
+- Reviews and feedback.
+- Branches, if enabled by the subscription.
+- Business reports.
+- Restaurant settings.
+- Subscription and support.
+
+**Core principle: One Owner, One Authorized Restaurant Tenant, Complete Restaurant Control.**
+
+If the Owner has access to multiple authorized branches within their restaurant organization, show only those assigned branches.
+
+Never show other independent SANJU restaurants.
+
+---
+
+# 2. CRITICAL MULTI-TENANT DATA ISOLATION
+
+This is the most important technical and security requirement.
+
+SANJU is a multi-restaurant SaaS platform.
+
+Example:
+
+SANJU PLATFORM
+|
+|-- RESTAURANT A
+|   |-- Owner A
+|   |-- Branches A
+|   |-- Staff A
+|   |-- Menu A
+|   |-- Tables A
+|   |-- Orders A
+|   |-- Kitchen A
+|   |-- Customers A
+|   |-- Payments A
+|   |-- Inventory A
+|
+|-- RESTAURANT B
+|   |-- Owner B
+|   |-- Branches B
+|   |-- Staff B
+|   |-- Menu B
+|   |-- Tables B
+|   |-- Orders B
+|   |-- Kitchen B
+|   |-- Customers B
+|   |-- Payments B
+|   |-- Inventory B
+|
+|-- RESTAURANT C
+    |-- Owner C
+    |-- Branches C
+    |-- Staff C
+    |-- Menu C
+    |-- Tables C
+    |-- Orders C
+    |-- Kitchen C
+    |-- Customers C
+    |-- Payments C
+    |-- Inventory C
+
+### Mandatory rules
+
+1. Owner A can access only Restaurant A.
+2. Owner B can access only Restaurant B.
+3. Owner C can access only Restaurant C.
+4. Owner cannot search or view another restaurant.
+5. Owner cannot access another restaurant's customers, orders, payments, menu, staff or analytics.
+6. Owner cannot modify another restaurant's data.
+7. Tenant isolation must apply to every API, database query, export, notification and real-time event.
+8. The backend must derive the tenant identity from authenticated server-side membership.
+9. Never trust a restaurant_id supplied by frontend requests to authorize access.
+10. Every tenant-owned record must have appropriate restaurant/tenant relationships.
+11. Enforce tenant isolation in all CRUD operations.
+12. Apply tenant-aware access control to uploaded files and media.
+13. Prevent cross-tenant data leakage in search and reporting.
+14. Test cross-tenant access attempts and reject unauthorized requests.
+
+Use Clerk Organizations or the existing tenant authentication architecture appropriately.
+
+One restaurant should map to one tenant organization.
+
+Do not create a new independent tenant for each staff member.
+
+The Owner can access only the restaurant organization to which the Super Admin has assigned them.
+
+---
+
+# 3. OWNER AUTHENTICATION & ACCOUNT RULES
+
+The Restaurant Owner account is created and provisioned by SANJU Super Admin.
+
+There must be no public Owner self-registration.
+
+### Owner Login
+
+- Email and password.
+- Google login if configured and authorized.
+- Mandatory MFA.
+- Secure session management.
+- Login history.
+- Device and session management.
+- Secure logout.
+- Session expiration.
+- Suspicious login notifications.
+
+### Credential restrictions
+
+- Owner cannot change their login email.
+- Owner cannot change their login password independently.
+- Only authorized Super Admin can initiate Owner login email changes or secure password resets.
+- Never display existing passwords.
+- Never store plaintext passwords.
+- Use secure invitation and password-setup flows.
+- Notify the Owner of security-related account changes.
+
+### Owner profile
+
+Owner may update permitted profile information:
+- Display name, where allowed.
+- Profile picture.
+- Contact information, where permitted.
+- Notification preferences.
+- Language and timezone preferences.
+
+Keep login credentials separate from restaurant contact details.
+
+---
+
+# 4. VISUAL DESIGN SYSTEM
+
+Create an exceptional premium restaurant SaaS dashboard.
+
+It should feel like a real restaurant management product used by professional restaurant owners.
+
+### SANJU brand palette
+
+- Main background: #0B0712
+- Sidebar: #100B19
+- Main content: #F7F7FA
+- White card: #FFFFFF
+- Dark card: #17111F
+- Primary purple: #6D28D9
+- Electric violet: #8B5CF6
+- Gold: #D4A64A
+- Warm orange: #F97316
+- Primary text: #191522
+- Secondary text: #777482
+- Border: #EAE7EF
+- Success: #16A34A
+- Warning: #F59E0B
+- Danger: #DC2626
+
+### Visual direction
+
+Use a premium hybrid design:
+
+- Dark branded sidebar.
+- Clean light main workspace.
+- Deep purple primary actions.
+- Warm gold restaurant-brand accents.
+- Elegant white analytics cards.
+- Optional dark operational widgets.
+- High-quality restaurant photography in selected sections.
+- Clean data tables.
+- Professional chart visualizations.
+
+Use dark mode and light mode if the existing application supports theme switching.
+
+### Typography
+
+- Manrope or Inter.
+- Large readable business metrics.
+- Strong page headings.
+- Clean labels.
+- Consistent number formatting.
+- Professional tables and charts.
+
+### Design quality
+
+Use:
+- Consistent 8px spacing system.
+- Rounded cards with restrained radius.
+- Subtle shadows.
+- Thin borders.
+- Professional icons.
+- Smooth micro-interactions.
+- Skeleton loading states.
+- Elegant empty states.
+- Carefully designed responsive layouts.
+
+Avoid:
+- Generic admin templates.
+- Excessive glassmorphism.
+- Too many gradients.
+- Excessively colorful cards.
+- Random icons.
+- Cluttered tables.
+- Fake restaurant data.
+- Unnecessary 3D decorations.
+
+Use Lucide icons consistently.
+
+---
+
+# 5. COMPLETE DASHBOARD APPLICATION SHELL
+
+## Left Sidebar
+
+Use a beautiful collapsible navigation sidebar.
+
+Top brand area:
+- Actual SANJU logo.
+- SANJU.
+- RESTAURANT OWNER.
+
+Below it show:
+- Restaurant logo.
+- Restaurant name from authenticated tenant data.
+- Restaurant status.
+- Active branch selector if multiple authorized branches exist.
+
+### Sidebar Navigation
+
+Organize modules into clear groups.
+
+**RESTAURANT OVERVIEW**
+1. Overview
+
+**RESTAURANT MANAGEMENT**
+2. Restaurant Profile
+3. Branch Management
+4. Floor & Table Management
+5. Menu Management
+6. QR Code Management
+
+**DAILY OPERATIONS**
+7. Live Orders
+8. Kitchen Management
+9. Waiter & Service Management
+10. Staff & Team
+11. Shifts & Attendance
+
+**BUSINESS & FINANCE**
+12. POS & Billing
+13. Payments & Transactions
+14. Expenses & Purchases
+15. Inventory & Stock
+16. Suppliers
+
+**CUSTOMER EXPERIENCE**
+17. Customers
+18. Reviews & Feedback
+19. Coupons & Promotions
+20. Loyalty & Rewards
+
+**BUSINESS INTELLIGENCE**
+21. Analytics & Reports
+
+**COMMUNICATION**
+22. Notifications
+23. Announcements
+
+**ACCOUNT & SUPPORT**
+24. Subscription & Billing
+25. Help & Support
+26. Restaurant Settings
+27. My Profile & Security
+
+Every sidebar item must have:
+- Relevant icon.
+- Clear label.
+- Active state.
+- Optional notification count.
+- Tooltip when collapsed.
+- Working navigation.
+
+Do not show modules that the Owner's subscription or permissions do not allow. Display a clear upgrade explanation where appropriate.
+
+---
+
+# 6. TOP NAVIGATION BAR
+
+Create a professional top navigation.
+
+Left:
+- Sidebar toggle.
+- Breadcrumb.
+- Current page title.
+
+Center:
+- Global restaurant search.
+
+Search must find only authorized restaurant data:
+- Orders.
+- Customers.
+- Menu items.
+- Tables.
+- Staff.
+- Transactions.
+- Invoices.
+
+Right:
+- Branch selector, when applicable.
+- Current restaurant status.
+- Live order indicator.
+- Notification bell.
+- Quick Action.
+- Owner avatar and profile dropdown.
+
+Profile dropdown:
+- My Profile.
+- Restaurant Profile.
+- Notification Preferences.
+- Security Information.
+- Help & Support.
+- Logout.
+
+Do not display the global SANJU platform-wide Super Admin controls here.
+
+---
+
+# 7. OWNER OVERVIEW — RESTAURANT COMMAND CENTER
+
+This is the most important screen.
+
+When the Owner logs in, they should immediately understand the complete health and performance of their restaurant.
+
+### A. Header
+
+Title:
+
+**Good Morning, {Owner Name}**
+
+Subtitle:
+
+"Here's what's happening at {Restaurant Name} today."
+
+Display:
+- Restaurant logo.
+- Restaurant name.
+- Branch name.
+- Today's date.
+- Current operating status.
+- Last data update.
+- Date range selector.
+
+Date range:
+- Today.
+- Yesterday.
+- Last 7 Days.
+- Last 30 Days.
+- This Month.
+- Custom Range.
+
+### B. Live Restaurant Status
+
+Create a prominent restaurant status widget.
+
+Show:
+- Open / Closed.
+- Current operating hours.
+- Today's business hours.
+- Online ordering status.
+- QR ordering status.
+- POS status.
+- Kitchen operational status.
+
+Actions:
+- Update operating status.
+- Manage opening hours.
+- Temporarily pause online orders, if permitted.
+
+Show actual status from backend integrations.
+
+### C. Key Business Metrics
+
+Create six premium KPI cards.
+
+**1. Today's Revenue**
+- Actual net sales for selected business date.
+- Previous comparable period.
+- Trend percentage.
+
+**2. Total Orders**
+- Orders placed today.
+- Previous comparable period.
+- Completed and pending summary.
+
+**3. Average Order Value**
+- Average order value.
+- Comparison with previous period.
+
+**4. Active Orders**
+- Currently processing orders.
+- Breakdown by status.
+
+**5. Total Customers**
+- Unique customer profiles for the selected period.
+- New customers as a secondary metric.
+
+**6. Table Occupancy**
+- Occupied tables.
+- Available tables.
+- Total operational tables.
+
+Every KPI must:
+- Use real backend data.
+- Have a correct calculation definition.
+- Support click-through navigation.
+- Respect the selected date and branch filters where applicable.
+
+Never use fake values.
+
+### D. Sales Performance
+
+Title:
+**Revenue & Sales Performance**
+
+Create an elegant interactive chart.
+
+Display:
+- Gross Sales.
+- Discounts.
+- Refunds.
+- Tax.
+- Net Sales.
+
+Time filters:
+- Today.
+- 7 Days.
+- 30 Days.
+- 90 Days.
+- 12 Months.
+
+Chart types:
+- Revenue trend.
+- Orders trend.
+- Daily sales comparison.
+
+Include:
+- QR Orders.
+- POS Orders.
+- Walk-in Orders.
+- Other configured channels.
+
+Use actual channel data.
+
+Clearly distinguish gross sales from net sales and cash collected.
+
+### E. Live Order Overview
+
+Title:
+**Live Restaurant Orders**
+
+Show live operational order cards.
+
+Order categories:
+- New.
+- Confirmed.
+- Preparing.
+- Ready.
+- Served / Completed.
+- Cancelled.
+
+Each order card should show:
+- Order ID.
+- Order channel.
+- Table number, if applicable.
+- Items summary.
+- Order value.
+- Time since placement.
+- Current status.
+- Responsible staff member, where applicable.
+
+Actions:
+- View Order.
+- Open Order Details.
+- Contact Assigned Staff, where supported.
+
+Use real-time updates.
+
+Never show another restaurant's orders.
+
+### F. Table & Floor Overview
+
+Title:
+**Restaurant Floor Overview**
+
+Show a visual restaurant floor plan.
+
+Each table should show:
+- Table number.
+- Seating capacity.
+- Current status.
+- Current order.
+- Assigned waiter.
+- Occupancy duration.
+
+Table states:
+- Available.
+- Occupied.
+- Reserved.
+- Cleaning.
+- Waiting for service.
+
+Clicking a table opens its details.
+
+CTA:
+**Open Floor Manager**
+
+### G. Kitchen Performance
+
+Title:
+**Kitchen Operations**
+
+Show:
+- Active kitchen orders.
+- Orders preparing.
+- Ready to serve.
+- Delayed orders.
+- Average preparation time.
+- Kitchen staff status, where available.
+
+Use live kitchen data.
+
+CTA:
+**Open Kitchen Display**
+
+### H. Menu Performance
+
+Title:
+**Menu Insights**
+
+Show:
+- Top-selling dishes.
+- Low-performing dishes.
+- Most ordered categories.
+- Best revenue-generating items.
+- Unavailable items.
+- Items with low stock, where ingredient tracking exists.
+
+Each item:
+- Image.
+- Name.
+- Category.
+- Orders.
+- Sales.
+- Availability.
+
+CTA:
+**Manage Menu**
+
+### I. Staff Snapshot
+
+Title:
+**Your Restaurant Team**
+
+Show:
+- Total staff.
+- Managers.
+- Kitchen staff.
+- Waiters.
+- POS staff.
+- Present today.
+- On shift.
+- Absent.
+
+Show today's shift information.
+
+CTA:
+**Manage Team**
+
+### J. Customer Insights
+
+Title:
+**Customer Overview**
+
+Show:
+- Total customers.
+- New customers.
+- Returning customers.
+- Average customer spend.
+- Recent customer activity.
+
+CTA:
+**View Customers**
+
+Use privacy-aware data access.
+
+### K. Subscription Summary
+
+Title:
+**Your SANJU Plan**
+
+Show:
+- Current plan.
+- Subscription status.
+- Renewal date.
+- Available features.
+- Usage limits.
+- Branch allowance.
+- Staff allowance.
+- Upgrade options.
+
+Important:
+The Owner can view subscription information but cannot modify their login credentials or manage the entire SANJU platform.
+
+Subscription changes must follow Super Admin-authorized rules.
+
+### L. Recent Activity Timeline
+
+Show actual restaurant-specific activity:
+
+- New order received.
+- Order completed.
+- Menu updated.
+- New staff invited.
+- Table reserved.
+- Payment recorded.
+- Inventory updated.
+- Customer review received.
+
+Each entry must include:
+- Event.
+- Actor.
+- Time.
+- Relevant reference.
+
+CTA:
+View Restaurant Activity.
+
+---
+
+# 8. RESTAURANT PROFILE & BUSINESS INFORMATION
+
+Create a complete Restaurant Profile module.
+
+The Owner should be able to view and manage permitted restaurant business information.
+
+### Basic Information
+
+- Restaurant Name.
+- Restaurant Logo.
+- Cover Image.
+- Restaurant Description.
+- Restaurant Category.
+- Cuisine Type.
+- Contact Number.
+- Business Email.
+- Public Website.
+- Public Social Links.
+- GST Number.
+- Business Registration Details.
+
+### Address
+
+- Country.
+- State.
+- City.
+- Postal Code.
+- Full Address.
+- Map Location.
+- Latitude and Longitude.
+
+### Business Information
+
+- Opening Hours.
+- Weekly Schedule.
+- Holiday Schedule.
+- Restaurant Capacity.
+- Seating Configuration.
+- Dining Options.
+- Delivery Availability.
+- Takeaway Availability.
+- Reservation Availability.
+
+### Restaurant Appearance
+
+- Restaurant Logo.
+- Brand Colors.
+- Menu Theme.
+- QR Menu Branding.
+- Public Restaurant Page Appearance.
+
+Respect Super Admin-controlled fields and subscription restrictions.
+
+Show:
+- Save Changes.
+- Preview Public Restaurant Page.
+- View Restaurant Details.
+
+---
+
+# 9. BRANCH MANAGEMENT
+
+If the subscription permits multiple branches, provide a branch management module.
+
+Display:
+- Branch Name.
+- Branch ID.
+- Location.
+- Branch Manager.
+- Operating Status.
+- Active Staff.
+- Orders Today.
+- Revenue Today.
+
+Features:
+- Add Branch, if plan allows.
+- Edit Branch.
+- View Branch.
+- Assign Branch Manager.
+- Configure Operating Hours.
+- Configure Tables.
+- Branch-level reports.
+- Branch-level menu availability.
+- Branch-level staff access.
+
+Every branch belongs to the same authorized restaurant organization.
+
+Never allow the Owner to create a separate independent SANJU tenant through branch creation.
+
+---
+
+# 10. FLOOR & TABLE MANAGEMENT
+
+Build a visual table and floor management interface.
+
+### Floor Management
+
+- Multiple floors.
+- Dining areas.
+- Indoor seating.
+- Outdoor seating.
+- Private dining areas.
+- Custom floor names.
+
+### Table Management
+
+- Add Table.
+- Edit Table.
+- Delete Table with confirmation.
+- Table Number.
+- Seating Capacity.
+- QR Code Assignment.
+- Table Location.
+- Table Status.
+- Assigned Waiter.
+
+### Floor Designer
+
+Allow authorized users to:
+- Arrange tables visually.
+- Move tables.
+- Resize table elements.
+- Set table shape.
+- Save layout.
+- Preview the floor.
+
+Table states:
+- Available.
+- Occupied.
+- Reserved.
+- Cleaning.
+- Blocked.
+
+Use real-time occupancy updates.
+
+---
+
+# 11. MENU MANAGEMENT
+
+Create a complete menu management system.
+
+### Menu Overview
+
+Display:
+- Total Categories.
+- Total Menu Items.
+- Available Items.
+- Unavailable Items.
+- Featured Items.
+
+### Categories
+
+- Create Category.
+- Edit Category.
+- Delete Category.
+- Upload Category Image.
+- Reorder Categories.
+- Enable / Disable.
+
+### Food Items
+
+Fields:
+- Food Name.
+- Food Image.
+- Description.
+- Category.
+- Price.
+- Discounted Price.
+- Food Type.
+- Preparation Time.
+- Availability.
+- Tags.
+- Ingredients or allergen information, if configured.
+- Customization Groups.
+- Add-ons.
+- Variants.
+- Tax Configuration.
+
+Food types:
+- Vegetarian.
+- Non-Vegetarian.
+- Vegan.
+- Egg.
+- Other configurable types.
+
+### Advanced Menu Features
+
+- Featured Items.
+- Best Sellers.
+- Chef Specials.
+- Combo Meals.
+- Meal Packages.
+- Time-Based Availability.
+- Breakfast Menu.
+- Lunch Menu.
+- Dinner Menu.
+- Seasonal Menu.
+- Menu Scheduling.
+- Bulk Import and Export.
+
+### Menu Preview
+
+Allow Owner to preview:
+- QR Customer Menu.
+- Mobile Menu.
+- Desktop Menu.
+- Public Restaurant Menu.
+
+All menu changes must be reflected only in the authorized restaurant's customer-facing menu.
+
+---
+
+# 12. QR CODE MANAGEMENT
+
+Build a dedicated QR management module.
+
+Features:
+- Generate Table QR.
+- Generate Menu QR.
+- Generate Branch QR.
+- Download QR.
+- Print QR.
+- Preview QR.
+- Regenerate QR.
+- Activate / Deactivate QR.
+- Assign QR to Table.
+- QR Scan Analytics.
+
+QR details:
+- QR ID.
+- Table.
+- Branch.
+- Destination.
+- Status.
+- Creation Date.
+- Scan Count.
+
+Support branded QR design using the actual restaurant logo.
+
+QR codes must resolve to the correct restaurant and table.
+
+Prevent QR manipulation that could access another restaurant's private resources.
+
+---
+
+# 13. LIVE ORDER MANAGEMENT
+
+Create a professional order management system.
+
+### Order Dashboard
+
+- New Orders.
+- Pending Confirmation.
+- Confirmed.
+- Preparing.
+- Ready.
+- Served.
+- Completed.
+- Cancelled.
+- Refunded.
+
+### Order Channels
+
+- QR Ordering.
+- POS.
+- Walk-in.
+- Takeaway.
+- Delivery.
+- Reservation-linked Orders, if configured.
+
+### Order Details
+
+- Order ID.
+- Customer.
+- Table.
+- Branch.
+- Order Time.
+- Items.
+- Add-ons.
+- Special Instructions.
+- Tax.
+- Discount.
+- Total.
+- Payment Status.
+- Order Status.
+- Assigned Waiter.
+- Kitchen Status.
+
+### Owner Actions
+
+- View Order.
+- Confirm Order, if workflow allows.
+- Cancel Order with reason.
+- Assign Waiter.
+- View Kitchen Progress.
+- View Payment.
+- Print Receipt.
+- View Order History.
+
+Use Socket.IO or the existing real-time infrastructure.
+
+Every order must be tenant-scoped.
+
+---
+
+# 14. KITCHEN MANAGEMENT
+
+Create a Kitchen Operations module.
+
+Features:
+- Live Kitchen Order Queue.
+- Preparation Status.
+- Preparation Timers.
+- Priority Orders.
+- Delayed Orders.
+- Kitchen Stations.
+- Item-Level Preparation Status.
+- Completed Items.
+- Ready-to-Serve Orders.
+- Kitchen Performance.
+
+Kitchen stations can include:
+- Main Kitchen.
+- Grill.
+- Beverage.
+- Dessert.
+- Bakery.
+
+Allow configurable stations based on the restaurant's operations.
+
+Owner can:
+- View Kitchen Status.
+- Assign Kitchen Staff.
+- Configure Stations.
+- Monitor Delayed Orders.
+- Review Kitchen Performance.
+
+The dedicated Kitchen Staff interface should remain separate and optimized for full-screen use.
+
+---
+
+# 15. STAFF & TEAM MANAGEMENT
+
+Owner controls their own restaurant staff.
+
+### Staff Roles
+
+- Manager.
+- Kitchen Staff.
+- Waiter.
+- POS Staff.
+- Other configurable permitted roles.
+
+### Staff Directory
+
+- Employee Name.
+- Profile Photo.
+- Staff ID.
+- Email.
+- Contact Number.
+- Assigned Role.
+- Assigned Branch.
+- Account Status.
+- Joining Date.
+- Last Active.
+
+### Staff Operations
+
+- Invite Staff.
+- Create Staff Account.
+- Assign Role.
+- Assign Branch.
+- Configure Permissions.
+- Activate / Deactivate.
+- Revoke Sessions.
+- View Staff Activity.
+- View Attendance.
+- Assign Shifts.
+
+### Role-Based Access
+
+Manager:
+Restaurant operational permissions.
+
+Kitchen:
+Kitchen order and preparation permissions.
+
+Waiter:
+Assigned tables and service permissions.
+
+POS:
+Billing and permitted payment operations.
+
+Use least-privilege permissions.
+
+Owner must not be able to create another Super Admin or change platform-level roles.
+
+---
+
+# 16. SHIFTS & ATTENDANCE
+
+Features:
+- Shift Scheduling.
+- Weekly Shift Calendar.
+- Employee Attendance.
+- Check In.
+- Check Out.
+- Late Arrival.
+- Early Departure.
+- Absence.
+- Leave Records.
+- Shift Assignments.
+- Attendance Reports.
+
+Display:
+- Present Today.
+- Absent Today.
+- On Leave.
+- Currently Working.
+
+Record real attendance events.
+
+Do not fabricate employee attendance.
+
+---
+
+# 17. POS & BILLING MANAGEMENT
+
+Create a dedicated Owner-accessible POS monitoring and configuration module.
+
+### POS Overview
+
+- Today's POS Sales.
+- Open Bills.
+- Completed Bills.
+- Pending Payments.
+- Refunds.
+
+### POS Features
+
+- Menu-based billing.
+- Cart.
+- Item Customization.
+- Quantity Controls.
+- Discounts.
+- Tax / GST.
+- Service Charges.
+- Tips.
+- Split Bills.
+- Multiple Payment Methods.
+- Receipt Printing.
+- Invoice Generation.
+- Refund Workflow.
+- Cash Register Summary.
+- Shift Closing.
+
+### Billing Reports
+
+- Daily Sales.
+- Payment Method Summary.
+- Tax Summary.
+- Discount Summary.
+- Refund Summary.
+- Cash Reconciliation.
+
+Never record a payment as successful without verified payment confirmation.
+
+---
+
+# 18. PAYMENTS & TRANSACTIONS
+
+Show restaurant-specific financial records.
+
+Transaction fields:
+- Transaction ID.
+- Order ID.
+- Customer.
+- Amount.
+- Currency.
+- Payment Method.
+- Payment Provider.
+- Transaction Date.
+- Payment Status.
+- Refund Status.
+- Invoice.
+
+Statuses:
+- Successful.
+- Pending.
+- Failed.
+- Refunded.
+- Partially Refunded.
+
+Features:
+- Search Transactions.
+- Filter by Date.
+- Filter by Status.
+- Payment Method Filters.
+- View Transaction.
+- Download Invoice.
+- Export Authorized Reports.
+
+Distinguish restaurant order payments from SANJU subscription payments.
+
+---
+
+# 19. EXPENSES & PURCHASE MANAGEMENT
+
+Build an optional but useful restaurant finance module.
+
+### Expense Tracking
+
+- Expense Name.
+- Expense Category.
+- Amount.
+- Date.
+- Payment Method.
+- Vendor.
+- Receipt Attachment.
+- Notes.
+- Created By.
+
+Categories:
+- Rent.
+- Salaries.
+- Utilities.
+- Raw Materials.
+- Maintenance.
+- Marketing.
+- Delivery.
+- Other.
+
+### Purchase Management
+
+- Purchase Orders.
+- Purchase Items.
+- Vendor.
+- Quantity.
+- Unit Price.
+- Total Amount.
+- Purchase Date.
+- Approval Status.
+- Received Status.
+
+Only show real recorded expenses and purchases.
+
+---
+
+# 20. INVENTORY & STOCK MANAGEMENT
+
+Create a complete restaurant inventory module.
+
+### Inventory Dashboard
+
+- Total Ingredients.
+- In-Stock Items.
+- Low-Stock Items.
+- Out-of-Stock Items.
+- Inventory Value, if accurately calculated.
+
+### Ingredient Management
+
+- Ingredient Name.
+- Category.
+- Unit.
+- Current Stock.
+- Minimum Stock.
+- Maximum Stock.
+- Purchase Price.
+- Supplier.
+- Expiry Date.
+- Storage Location.
+
+### Inventory Operations
+
+- Add Stock.
+- Reduce Stock.
+- Stock Adjustment.
+- Stock Transfer between authorized branches.
+- Waste Recording.
+- Expiry Tracking.
+- Stock Alerts.
+- Stock History.
+
+### Recipe & Ingredient Mapping
+
+Allow menu items to be associated with ingredients and quantities.
+
+Where recipe mapping is configured:
+- Reduce stock according to verified completed order rules.
+- Avoid duplicate stock deductions.
+- Support cancellation and refund adjustments according to defined inventory policy.
+
+Do not claim automatic stock deduction if recipes or integration are not configured.
+
+---
+
+# 21. SUPPLIER MANAGEMENT
+
+Features:
+- Supplier Directory.
+- Supplier Contact.
+- Supplier Address.
+- Supplied Categories.
+- Purchase History.
+- Outstanding Amount.
+- Supplier Status.
+
+Allow:
+- Add Supplier.
+- Edit Supplier.
+- View Supplier.
+- Create Purchase Order.
+- View Purchase History.
+
+---
+
+# 22. CUSTOMER MANAGEMENT & CRM
+
+Create a restaurant-specific customer CRM.
+
+### Customer Directory
+
+- Customer Name.
+- Mobile Number.
+- Email, where available.
+- Total Orders.
+- Total Spend.
+- Last Order.
+- Customer Since.
+- Loyalty Points.
+
+### Customer Details
+
+- Customer Profile.
+- Order History.
+- Preferences.
+- Reviews.
+- Loyalty Activity.
+- Reservation History.
+- Support Notes, if permitted.
+
+### Customer Segmentation
+
+- New Customers.
+- Returning Customers.
+- Frequent Customers.
+- High-Value Customers.
+- Inactive Customers.
+
+Respect privacy, consent and applicable data-protection requirements.
+
+Never expose another restaurant's customer information.
+
+---
+
+# 23. REVIEWS & FEEDBACK
+
+Show only reviews belonging to the Owner's restaurant.
+
+Dashboard:
+- Average Rating.
+- Total Reviews.
+- Rating Distribution.
+- Recent Feedback.
+- Unanswered Reviews.
+
+Features:
+- View Review.
+- Reply to Review, if supported.
+- Report Abuse.
+- Filter by Rating.
+- Filter by Date.
+- Search Reviews.
+
+Show actual review text and ratings.
+
+Do not fabricate customer testimonials.
+
+---
+
+# 24. COUPONS & PROMOTIONS
+
+Features:
+- Create Coupon.
+- Edit Coupon.
+- Discount Percentage.
+- Fixed Discount.
+- Minimum Order Value.
+- Maximum Discount.
+- Usage Limit.
+- Per-Customer Limit.
+- Start Date.
+- Expiry Date.
+- Applicable Menu Items.
+- Applicable Categories.
+- Applicable Branches.
+- Active / Inactive.
+
+Promotion analytics:
+- Total Uses.
+- Discount Given.
+- Orders Generated.
+- Revenue Attributed, if accurately measurable.
+
+---
+
+# 25. LOYALTY & REWARDS
+
+Build an optional customer loyalty module.
+
+Features:
+- Loyalty Program Settings.
+- Points Per Purchase.
+- Reward Thresholds.
+- Redeemable Rewards.
+- Customer Points.
+- Reward History.
+- Expiry Rules.
+- Membership Tiers.
+
+The Owner can configure their restaurant's own loyalty program within plan permissions.
+
+Keep loyalty data restaurant-specific.
+
+---
+
+# 26. ANALYTICS & BUSINESS REPORTS
+
+Build a dedicated professional analytics area.
+
+### Sales Reports
+
+- Daily Sales.
+- Weekly Sales.
+- Monthly Sales.
+- Annual Sales.
+- Gross Sales.
+- Net Sales.
+- Tax.
+- Discounts.
+- Refunds.
+
+### Order Reports
+
+- Total Orders.
+- Completed Orders.
+- Cancelled Orders.
+- Average Order Value.
+- Order Channel Distribution.
+- Peak Order Times.
+
+### Menu Reports
+
+- Top-Selling Items.
+- Least-Selling Items.
+- Category Performance.
+- Item Revenue.
+- Item Quantity.
+
+### Customer Reports
+
+- New Customers.
+- Returning Customers.
+- Customer Retention.
+- Average Customer Spend.
+
+### Staff Reports
+
+- Staff Attendance.
+- Shift Performance.
+- Waiter Activity.
+- Order Assignment Statistics.
+
+### Inventory Reports
+
+- Stock Usage.
+- Low Stock.
+- Waste.
+- Purchase Costs.
+
+### Financial Reports
+
+- Revenue.
+- Tax.
+- Discounts.
+- Expenses.
+- Refunds.
+- Payment Methods.
+
+### Report Controls
+
+- Date Range.
+- Branch Filter.
+- Channel Filter.
+- Category Filter.
+- Export PDF.
+- Export CSV.
+
+Never aggregate data across unauthorized tenants.
+
+---
+
+# 27. NOTIFICATIONS & ANNOUNCEMENTS
+
+Create a dedicated restaurant notification center.
+
+Notification types:
+- New Order.
+- Delayed Order.
+- Payment Confirmation.
+- Payment Failure.
+- New Customer Review.
+- Low Stock.
+- Staff Invitation.
+- Staff Account Change.
+- Subscription Expiry.
+- System Announcement.
+
+Features:
+- Read / Unread.
+- Mark All Read.
+- Category Filter.
+- Notification Preferences.
+- Notification History.
+
+Support configured email, SMS and in-app notification providers.
+
+---
+
+# 28. SUBSCRIPTION & BILLING
+
+Show the Owner's SANJU subscription.
+
+Information:
+- Current Plan.
+- Subscription Status.
+- Start Date.
+- Renewal Date.
+- Branch Limits.
+- Staff Limits.
+- Available Features.
+- Usage Information.
+- Billing History.
+- Invoices.
+
+The Owner can:
+- View Plan.
+- View Usage.
+- View Invoices.
+- Contact SANJU Support.
+- Request an Upgrade.
+
+Plan changes must follow the Super Admin-controlled subscription policy.
+
+Never expose other restaurants' subscription details.
+
+---
+
+# 29. RESTAURANT SETTINGS
+
+Create a well-organized settings center.
+
+### General
+- Restaurant Information.
+- Business Hours.
+- Operating Status.
+- Regional Settings.
+
+### Ordering
+- QR Ordering Settings.
+- Minimum Order.
+- Order Acceptance.
+- Takeaway Settings.
+- Delivery Settings.
+
+### Menu
+- Menu Display.
+- Availability.
+- Categories.
+- Food Labels.
+
+### Tables
+- Table Configuration.
+- QR Assignment.
+- Floor Settings.
+
+### POS
+- Billing Preferences.
+- Tax Configuration.
+- Receipt Settings.
+
+### Notifications
+- Order Alerts.
+- Payment Alerts.
+- Staff Alerts.
+- Customer Feedback Alerts.
+
+### Appearance
+- Restaurant Branding.
+- Logo.
+- Colors.
+- Public Menu Theme.
+
+### Permissions
+- Staff Role Permissions.
+- Branch Permissions.
+
+Respect platform-level restrictions and subscription entitlements.
+
+---
+
+# 30. MY PROFILE & SECURITY
+
+Display:
+- Owner Name.
+- Profile Photo.
+- Assigned Restaurant.
+- Account Email.
+- Contact Information.
+- Last Login.
+- MFA Status.
+- Active Sessions.
+- Login History.
+
+Owner cannot independently change login email or password.
+
+Provide:
+- View Security Information.
+- View Active Sessions.
+- Request Assistance.
+- Contact Super Admin for credential-related changes.
+
+Never show passwords.
+
+---
+
+# 31. HELP & SUPPORT CENTER
+
+Create an integrated support system.
+
+Features:
+- Create Support Ticket.
+- Ticket Category.
+- Subject.
+- Description.
+- Attachments.
+- Priority.
+- Ticket Status.
+- Conversation Thread.
+- Support Replies.
+- Resolution History.
+
+Categories:
+- Orders.
+- Menu.
+- Billing.
+- Subscription.
+- Staff.
+- Technical Issue.
+- Account.
+- Other.
+
+Owner can view only tickets belonging to their authorized restaurant or account.
+
+---
+
+# 32. ADVANCED RESTAURANT OPERATIONS
+
+Where supported by the existing architecture, provide:
+
+- Table Reservations.
+- Waitlist Management.
+- Customer Service Requests.
+- Water Requests.
+- Bill Requests.
+- QR-Based Table Calls.
+- Delivery Management.
+- Takeaway Management.
+- Order Scheduling.
+- Restaurant Wi-Fi Information.
+- Customer-Facing Menu Announcements.
+
+Keep optional features configurable.
+
+Do not create fake functionality where backend support is absent.
+
+---
+
+# 33. PUBLIC RESTAURANT WEBSITE & CUSTOMER EXPERIENCE CONTROL
+
+The Owner Dashboard should provide control over the restaurant's customer-facing digital presence.
+
+This is not the same as the Owner Dashboard itself.
+
+Provide a section to manage the restaurant's public-facing page and QR menu.
+
+### Public Page Management
+
+- Restaurant Name.
+- Logo.
+- Cover Image.
+- About Restaurant.
+- Cuisine.
+- Address.
+- Contact Details.
+- Operating Hours.
+- Menu.
+- Gallery.
+- Available Services.
+- Social Links.
+- Location Map.
+
+### Preview
+
+- Preview Public Restaurant Page.
+- Preview Customer QR Menu.
+- Preview Mobile Layout.
+
+### Publishing
+
+- Draft.
+- Published.
+- Unpublished.
+
+Only authorized restaurant data should be displayed publicly.
+
+Never expose internal staff records, private customer information, internal reports or billing information on the public restaurant page.
+
+---
+
+# 34. REAL-TIME SYSTEM
+
+Use existing Socket.IO or configured real-time infrastructure.
+
+Live updates should include:
+- New Orders.
+- Order Status Changes.
+- Kitchen Updates.
+- Table Occupancy.
+- Payment Status.
+- Customer Service Requests.
+- Staff Status.
+- Low Stock Alerts.
+
+Use tenant-specific real-time channels.
+
+Authenticate and authorize subscriptions to every channel.
+
+A Restaurant A Owner must never receive Restaurant B events.
+
+---
+
+# 35. BACKEND & DATABASE ARCHITECTURE
+
+Before implementation, inspect the existing backend, database and authentication architecture.
+
+Use the existing project stack wherever possible.
+
+Expected technologies, if already configured:
+- Next.js 16.
+- React.
+- TypeScript.
+- Tailwind CSS.
+- Framer Motion.
+- Lucide Icons.
+- NestJS.
+- PostgreSQL.
+- Redis.
+- Socket.IO.
+- Clerk.
+- Prisma where appropriate.
+
+### Suggested data entities
+
+- Restaurant.
+- RestaurantBranch.
+- RestaurantOwner.
+- RestaurantProfile.
+- RestaurantBusinessHours.
+- RestaurantStaff.
+- StaffRole.
+- StaffPermission.
+- StaffShift.
+- StaffAttendance.
+- Menu.
+- MenuCategory.
+- MenuItem.
+- MenuItemVariant.
+- MenuAddon.
+- RestaurantTable.
+- RestaurantFloor.
+- RestaurantQR.
+- RestaurantOrder.
+- OrderItem.
+- KitchenTicket.
+- Payment.
+- Invoice.
+- Customer.
+- CustomerAddress.
+- CustomerReview.
+- Reservation.
+- Coupon.
+- LoyaltyAccount.
+- LoyaltyTransaction.
+- InventoryItem.
+- Recipe.
+- RecipeIngredient.
+- StockMovement.
+- Supplier.
+- PurchaseOrder.
+- Expense.
+- Notification.
+- SupportTicket.
+- RestaurantActivityLog.
+
+Reuse existing entities if they already exist.
+
+Define:
+- Relationships.
+- Foreign keys.
+- Indexes.
+- Unique constraints.
+- Tenant ownership.
+- Branch ownership.
+- Status enums.
+- Created and updated timestamps.
+
+### API requirements
+
+Create or reuse authorized APIs for:
+- Owner dashboard overview.
+- Restaurant profile.
+- Branch management.
+- Floor and tables.
+- Menu management.
+- QR management.
+- Orders.
+- Kitchen.
+- Staff.
+- Attendance.
+- POS.
+- Transactions.
+- Expenses.
+- Inventory.
+- Suppliers.
+- Customers.
+- Reviews.
+- Promotions.
+- Loyalty.
+- Analytics.
+- Notifications.
+- Subscription.
+- Settings.
+- Support.
+
+Implement:
+- Authentication.
+- Server-side authorization.
+- Tenant isolation.
+- Validation.
+- Pagination.
+- Filtering.
+- Sorting.
+- Error handling.
+- Rate limiting.
+- Secure uploads.
+- Audit logging.
+
+Do not blindly create duplicate endpoints or database tables.
+
+---
+
+# 36. UX & INTERACTION REQUIREMENTS
+
+Every visible control must work.
+
+Implement:
+- Search.
+- Filters.
+- Sorting.
+- Pagination.
+- Date selectors.
+- Branch selector.
+- Interactive charts.
+- Data tables.
+- Dropdown menus.
+- Tabs.
+- Forms.
+- Modals.
+- Confirmation dialogs.
+- Toast notifications.
+- Loading skeletons.
+- Empty states.
+- Error states.
+- Retry actions.
+- Export functionality.
+
+For every form:
+- Required-field validation.
+- Clear error messages.
+- Correct loading state.
+- Prevent duplicate submission.
+- Show success only after the backend confirms success.
+
+For destructive actions:
+- Confirmation dialog.
+- Explain consequences.
+- Require a reason where appropriate.
+- Record an activity log.
+
+---
+
+# 37. RESPONSIVE DESIGN
+
+Support:
+
+Desktop:
+1440px and above.
+
+Laptop:
+1024px–1439px.
+
+Tablet:
+768px–1023px.
+
+Mobile:
+360px–767px.
+
+Desktop:
+- Full navigation.
+- Multi-column analytics.
+- Complete data tables.
+- Interactive floor layout.
+
+Tablet:
+- Collapsible sidebar.
+- Adaptive cards.
+- Responsive tables.
+
+Mobile:
+- Drawer navigation.
+- Compact header.
+- Single-column cards.
+- Touch-friendly controls.
+- Mobile-friendly forms.
+- Responsive order monitoring.
+
+The Owner should be able to monitor important restaurant operations from a mobile device.
+
+---
+
+# 38. PERFORMANCE & ACCESSIBILITY
+
+- Lazy-load heavy charts.
+- Optimize restaurant images.
+- Use pagination for large datasets.
+- Avoid unnecessary API requests.
+- Cache only tenant-safe data.
+- Invalidate caches correctly after updates.
+- Prevent stale dashboard metrics.
+- Use semantic HTML.
+- Accessible form labels.
+- Keyboard navigation.
+- Visible focus states.
+- Appropriate contrast.
+- Screen-reader-friendly status labels.
+
+---
+
+# 39. IMPLEMENTATION PHASES
+
+Do not build the entire system blindly.
+
+Inspect the existing project first.
+
+### Phase 1 — Owner Foundation
+- Owner authentication.
+- Role authorization.
+- Tenant isolation.
+- Dashboard application shell.
+- Sidebar.
+- Topbar.
+- Restaurant identity.
+
+### Phase 2 — Owner Overview
+- KPI cards.
+- Sales analytics.
+- Live order overview.
+- Table snapshot.
+- Kitchen snapshot.
+- Staff snapshot.
+- Customer snapshot.
+- Subscription summary.
+- Activity timeline.
+
+### Phase 3 — Core Restaurant Management
+- Restaurant profile.
+- Branches.
+- Floor management.
+- Tables.
+- Menu.
+- QR codes.
+
+### Phase 4 — Daily Operations
+- Orders.
+- Kitchen.
+- Waiters.
+- Staff.
+- Shifts.
+- Attendance.
+
+### Phase 5 — Business & Finance
+- POS.
+- Billing.
+- Payments.
+- Transactions.
+- Expenses.
+- Purchases.
+
+### Phase 6 — Inventory & Suppliers
+- Ingredients.
+- Stock.
+- Recipes.
+- Stock movement.
+- Suppliers.
+
+### Phase 7 — Customer Experience
+- Customers.
+- Reviews.
+- Coupons.
+- Loyalty.
+- Reservations.
+- Service requests.
+
+### Phase 8 — Analytics & Settings
+- Business reports.
+- Notifications.
+- Subscription.
+- Restaurant settings.
+- Public restaurant page.
+- Support.
+
+### Phase 9 — Integration & Testing
+- Backend integration.
+- Real-time integration.
+- Tenant security testing.
+- Responsive testing.
+- Performance testing.
+- End-to-end acceptance testing.
+
+---
+
+# 40. MANDATORY TEST CASES
+
+### Owner Access
+- Owner A logs in and sees Restaurant A.
+- Owner B logs in and sees Restaurant B.
+- Owner C logs in and sees Restaurant C.
+
+### Tenant Security
+- Owner A cannot access Restaurant B orders.
+- Owner A cannot access Restaurant B customers.
+- Owner A cannot access Restaurant B payments.
+- Owner A cannot access Restaurant B staff.
+- Owner A cannot access Restaurant B menu.
+- Owner A cannot access Restaurant B analytics.
+- Manipulated restaurant IDs are rejected server-side.
+- Cross-tenant WebSocket subscriptions are rejected.
+- Cross-tenant exports are rejected.
+
+### Role Security
+- Owner cannot access Super Admin routes.
+- Owner cannot create another Super Admin.
+- Owner cannot change login credentials.
+- Owner can manage permitted restaurant staff.
+- Staff permissions are enforced server-side.
+
+### Functional Tests
+- Menu creation works.
+- Table creation works.
+- QR assignment works.
+- New orders appear correctly.
+- Kitchen updates are reflected.
+- Payments use verified provider status.
+- Reports use accurate data.
+- Inventory operations are recorded correctly.
+- All forms and buttons work.
+
+### Data Integrity
+- No fake production metrics.
+- No duplicate orders.
+- No duplicate stock deductions.
+- No cross-tenant data.
+- No incorrect financial totals.
+- No fabricated successful payment states.
+
+---
+
+# 41. FINAL DESIGN EXPECTATION
+
+The final SANJU Restaurant Owner Dashboard must feel like a complete restaurant business operating system.
+
+When an Owner logs in, they should feel:
+
+"This is my restaurant. I can see my complete business, control my operations, manage my team, track my sales and understand my restaurant's performance from one place."
+
+The dashboard must be:
+- Premium.
+- Modern.
+- Restaurant-focused.
+- Data-rich.
+- Easy to navigate.
+- Fully responsive.
+- Secure.
+- Fast.
+- Scalable.
+- Fully functional.
+
+Do not stop after designing the Overview page.
+
+Complete all modules, connect supported features to real backend APIs, preserve the existing project and implement tenant isolation throughout.
+
+**FINAL GOAL: Build a complete SANJU Restaurant Owner Control Center where each Owner can manage every authorized aspect of their own restaurant without ever seeing or accessing another restaurant's private data.**

@@ -1,0 +1,8 @@
+{
+  "name": "SANJU",
+  "description": "Smarter Restaurant. Happier Guests. Multi-tenant restaurant operating SaaS platform with QR ordering, KDS, live floor map, POS billing, and operations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
