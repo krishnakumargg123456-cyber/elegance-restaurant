@@ -249,13 +249,16 @@ export function AdminSettingsView({
   const [savingGw, setSavingGw] = useState(false);
   const [gwMsg, setGwMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  const [waProvider, setWaProvider] = useState<'CALLMEBOT' | 'WEBHOOK' | 'META_CLOUD'>('CALLMEBOT');
+  const [waProvider, setWaProvider] = useState<
+    'CALLMEBOT' | 'TEXTMEBOT' | 'TELEGRAM' | 'WEBHOOK' | 'META_CLOUD'
+  >('TELEGRAM');
   const [waPhone, setWaPhone] = useState('+919693533817');
   const [waEnabled, setWaEnabled] = useState(true);
   const [waNotifySignup, setWaNotifySignup] = useState(true);
   const [waNotifyLogin, setWaNotifyLogin] = useState(true);
   const [waNotifyOrder, setWaNotifyOrder] = useState(true);
   const [waCallMeBotKey, setWaCallMeBotKey] = useState('');
+  const [waTelegramChatId, setWaTelegramChatId] = useState('');
   const [waWebhookUrl, setWaWebhookUrl] = useState('');
   const [waMetaToken, setWaMetaToken] = useState('');
   const [waMetaPhoneId, setWaMetaPhoneId] = useState('');
@@ -280,7 +283,7 @@ export function AdminSettingsView({
 
     apiRequest<{
       isEnabled: boolean;
-      provider: 'CALLMEBOT' | 'WEBHOOK' | 'META_CLOUD';
+      provider: 'CALLMEBOT' | 'TEXTMEBOT' | 'TELEGRAM' | 'WEBHOOK' | 'META_CLOUD';
       ownerPhone: string;
       notifyOnSignup: boolean;
       notifyOnLogin: boolean;
@@ -288,7 +291,9 @@ export function AdminSettingsView({
       hasCallMeBotKey: boolean;
       hasWebhookUrl: boolean;
       hasMetaToken: boolean;
+      hasTelegramToken: boolean;
       metaPhoneId: string;
+      telegramChatId: string;
       externalDeliveryReady: boolean;
     }>('/api/admin/restaurant/whatsapp-alerts')
       .then((wa) => {
@@ -299,8 +304,11 @@ export function AdminSettingsView({
         setWaNotifyLogin(wa.notifyOnLogin);
         setWaNotifyOrder(wa.notifyOnOrder);
         setWaMetaPhoneId(wa.metaPhoneId || '');
+        setWaTelegramChatId(wa.telegramChatId || '');
         setWaExternalReady(wa.externalDeliveryReady);
-        setWaHasKey(wa.hasCallMeBotKey || wa.hasWebhookUrl || wa.hasMetaToken);
+        setWaHasKey(
+          wa.hasCallMeBotKey || wa.hasTelegramToken || wa.hasWebhookUrl || wa.hasMetaToken
+        );
       })
       .catch(() => {});
   }, []);
@@ -312,7 +320,13 @@ export function AdminSettingsView({
     try {
       const res = await apiRequest<{
         ok: boolean;
-        config: { externalDeliveryReady: boolean; hasCallMeBotKey: boolean; hasWebhookUrl: boolean; hasMetaToken: boolean };
+        config: {
+          externalDeliveryReady: boolean;
+          hasCallMeBotKey: boolean;
+          hasTelegramToken: boolean;
+          hasWebhookUrl: boolean;
+          hasMetaToken: boolean;
+        };
       }>('/api/admin/restaurant/whatsapp-alerts', {
         method: 'PATCH',
         body: {
@@ -320,6 +334,8 @@ export function AdminSettingsView({
           provider: waProvider,
           ownerPhone: waPhone.trim(),
           callmebotApiKey: waCallMeBotKey.trim() || undefined,
+          telegramBotToken: waProvider === 'TELEGRAM' ? waCallMeBotKey.trim() || undefined : undefined,
+          telegramChatId: waTelegramChatId.trim() || undefined,
           webhookUrl: waWebhookUrl.trim() || undefined,
           metaToken: waMetaToken.trim() || undefined,
           metaPhoneId: waMetaPhoneId.trim() || undefined,
@@ -333,13 +349,16 @@ export function AdminSettingsView({
       setWaMetaToken('');
       setWaExternalReady(res.config.externalDeliveryReady);
       setWaHasKey(
-        res.config.hasCallMeBotKey || res.config.hasWebhookUrl || res.config.hasMetaToken
+        res.config.hasCallMeBotKey ||
+          res.config.hasTelegramToken ||
+          res.config.hasWebhookUrl ||
+          res.config.hasMetaToken
       );
       setWaMsg({
         type: 'ok',
         text: res.config.externalDeliveryReady
-          ? `WhatsApp Auth Alerts active for ${waPhone}.`
-          : 'Alert preferences saved (enter CallMeBot API Key or Webhook URL to send external WhatsApp messages).',
+          ? `Auth alerts active via ${waProvider}!`
+          : 'Alert preferences saved (complete API Key / Token & click Send Test).',
       });
     } catch (err) {
       setWaMsg({
@@ -624,31 +643,54 @@ export function AdminSettingsView({
 
             <div>
               <label className="block text-[11px] font-medium text-[#111111] mb-1">
-                WhatsApp Provider
+                Alert Channel / Provider
               </label>
               <select
                 value={waProvider}
                 onChange={(e) =>
-                  setWaProvider(e.target.value as 'CALLMEBOT' | 'WEBHOOK' | 'META_CLOUD')
+                  setWaProvider(
+                    e.target.value as
+                      | 'CALLMEBOT'
+                      | 'TEXTMEBOT'
+                      | 'TELEGRAM'
+                      | 'WEBHOOK'
+                      | 'META_CLOUD'
+                  )
                 }
                 className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs"
               >
+                <option value="TELEGRAM">Telegram Bot (Instant Free · Never Full)</option>
+                <option value="TEXTMEBOT">TextMeBot (WhatsApp Alternative)</option>
                 <option value="CALLMEBOT">CallMeBot (Free Personal WhatsApp)</option>
                 <option value="WEBHOOK">Webhook (Make / Zapier / n8n / Twilio)</option>
                 <option value="META_CLOUD">Meta WhatsApp Cloud API</option>
               </select>
             </div>
 
-            {waProvider === 'CALLMEBOT' ? (
+            {waProvider === 'CALLMEBOT' || waProvider === 'TEXTMEBOT' ? (
               <div>
                 <label className="block text-[11px] font-medium text-[#111111] mb-1">
-                  CallMeBot API Key {waHasKey ? '(Saved — enter to update)' : ''}
+                  {waProvider === 'TEXTMEBOT' ? 'TextMeBot API Key' : 'CallMeBot API Key'}{' '}
+                  {waHasKey ? '(Saved — enter to update)' : ''}
                 </label>
                 <input
                   type="password"
                   value={waCallMeBotKey}
                   onChange={(e) => setWaCallMeBotKey(e.target.value)}
-                  placeholder="Enter CallMeBot API key"
+                  placeholder={`Enter ${waProvider} API key`}
+                  className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+                />
+              </div>
+            ) : waProvider === 'TELEGRAM' ? (
+              <div>
+                <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                  Telegram Chat ID
+                </label>
+                <input
+                  type="text"
+                  value={waTelegramChatId}
+                  onChange={(e) => setWaTelegramChatId(e.target.value)}
+                  placeholder="e.g. 123456789"
                   className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
                 />
               </div>
@@ -681,6 +723,24 @@ export function AdminSettingsView({
             )}
           </div>
 
+          {waProvider === 'TELEGRAM' && (
+            <div className="space-y-2">
+              <label className="block text-[11px] font-medium text-[#111111]">
+                Telegram Bot Token {waHasKey ? '(Saved — enter to update)' : ''}
+              </label>
+              <input
+                type="password"
+                value={waCallMeBotKey}
+                onChange={(e) => setWaCallMeBotKey(e.target.value)}
+                placeholder="123456789:AA..."
+                className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+              />
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-[11px] text-emerald-900">
+                Fastest 30-sec option (when CallMeBot WhatsApp doesn&apos;t reply): Open Telegram → message <strong>@BotFather</strong> → <code>/newbot</code> to get Bot Token, send 1 message to your bot, get Chat ID from <strong>@userinfobot</strong>, save &amp; click <strong>Send Test</strong>.
+              </div>
+            </div>
+          )}
+
           {waProvider === 'META_CLOUD' && (
             <div>
               <label className="block text-[11px] font-medium text-[#111111] mb-1">
@@ -696,9 +756,11 @@ export function AdminSettingsView({
             </div>
           )}
 
-          {waProvider === 'CALLMEBOT' && (
+          {(waProvider === 'CALLMEBOT' || waProvider === 'TEXTMEBOT') && (
             <div className="rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3.5 py-2.5 text-[11px] text-[#74785A]">
-              Free 1-minute setup: Activate CallMeBot on your WhatsApp (`callmebot.com/blog/free-api-whatsapp-messages/`), paste your API Key above (or set `CALLMEBOT_APIKEY` in Vercel env), and click <strong>Send Test Message</strong>.
+              {waProvider === 'CALLMEBOT'
+                ? 'Note: If CallMeBot bot does not reply with an API key (capacity full or number rotated), check callmebot.com for the latest bot number or switch to Telegram Bot / TextMeBot above — instant activation with zero queue.'
+                : 'Get your WhatsApp API key in 1 minute from textmebot.com (scan QR with +91 96935 33817) and paste it above.'}
             </div>
           )}
 

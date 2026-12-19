@@ -936,12 +936,13 @@ export function initDatabase(): void {
     CREATE TABLE IF NOT EXISTS whatsapp_alert_config (
       restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
       is_enabled INTEGER NOT NULL DEFAULT 1,
-      provider TEXT NOT NULL DEFAULT 'CALLMEBOT' CHECK(provider IN ('CALLMEBOT', 'WEBHOOK', 'META_CLOUD')),
+      provider TEXT NOT NULL DEFAULT 'TELEGRAM' CHECK(provider IN ('CALLMEBOT', 'TEXTMEBOT', 'TELEGRAM', 'WEBHOOK', 'META_CLOUD')),
       owner_phone TEXT NOT NULL DEFAULT '+919693533817',
       callmebot_apikey_enc TEXT,
       webhook_url_enc TEXT,
       meta_token_enc TEXT,
       meta_phone_id TEXT,
+      telegram_chat_id TEXT,
       notify_on_signup INTEGER NOT NULL DEFAULT 1,
       notify_on_login INTEGER NOT NULL DEFAULT 1,
       notify_on_order INTEGER NOT NULL DEFAULT 1,
@@ -1259,6 +1260,48 @@ function runSafeMigrations(): void {
     ensureColumn('online_orders', 'table_id', `TEXT`);
     ensureColumn('online_orders', 'table_code', `TEXT`);
     ensureColumn('online_orders', 'idempotency_key', `TEXT`);
+  }
+
+  // Upgrade whatsapp_alert_config CHECK constraint to allow TEXTMEBOT & TELEGRAM providers
+  const waMeta = db
+    .prepare(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'whatsapp_alert_config'`)
+    .get() as { sql?: string } | undefined;
+  if (waMeta?.sql && !waMeta.sql.includes('TELEGRAM')) {
+    db.exec(`PRAGMA foreign_keys = OFF;`);
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE whatsapp_alert_config_v2 (
+          restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+          is_enabled INTEGER NOT NULL DEFAULT 1,
+          provider TEXT NOT NULL DEFAULT 'TELEGRAM' CHECK(provider IN ('CALLMEBOT', 'TEXTMEBOT', 'TELEGRAM', 'WEBHOOK', 'META_CLOUD')),
+          owner_phone TEXT NOT NULL DEFAULT '+919693533817',
+          callmebot_apikey_enc TEXT,
+          webhook_url_enc TEXT,
+          meta_token_enc TEXT,
+          meta_phone_id TEXT,
+          telegram_chat_id TEXT,
+          notify_on_signup INTEGER NOT NULL DEFAULT 1,
+          notify_on_login INTEGER NOT NULL DEFAULT 1,
+          notify_on_order INTEGER NOT NULL DEFAULT 1,
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO whatsapp_alert_config_v2 (
+          restaurant_id, is_enabled, provider, owner_phone,
+          callmebot_apikey_enc, webhook_url_enc, meta_token_enc, meta_phone_id,
+          notify_on_signup, notify_on_login, notify_on_order, updated_at
+        )
+        SELECT
+          restaurant_id, is_enabled, provider, owner_phone,
+          callmebot_apikey_enc, webhook_url_enc, meta_token_enc, meta_phone_id,
+          notify_on_signup, notify_on_login, notify_on_order, updated_at
+        FROM whatsapp_alert_config;
+        DROP TABLE whatsapp_alert_config;
+        ALTER TABLE whatsapp_alert_config_v2 RENAME TO whatsapp_alert_config;
+      `);
+    })();
+    db.exec(`PRAGMA foreign_keys = ON;`);
+  } else {
+    ensureColumn('whatsapp_alert_config', 'telegram_chat_id', `TEXT`);
   }
 
   // Ensure existing POS rows on orders have order_source = 'POS'

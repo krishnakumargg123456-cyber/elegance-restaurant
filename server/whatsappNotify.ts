@@ -7,7 +7,7 @@ import { emitRealtimeEvent } from './socket.ts';
 const DEFAULT_RESTAURANT_ID = 'rest_royal_bites';
 const DEFAULT_OWNER_WHATSAPP = '+919693533817';
 
-export type WhatsAppProvider = 'CALLMEBOT' | 'WEBHOOK' | 'META_CLOUD';
+export type WhatsAppProvider = 'CALLMEBOT' | 'TEXTMEBOT' | 'TELEGRAM' | 'WEBHOOK' | 'META_CLOUD';
 
 export interface WhatsAppAlertStatus {
   isEnabled: boolean;
@@ -19,7 +19,9 @@ export interface WhatsAppAlertStatus {
   hasCallMeBotKey: boolean;
   hasWebhookUrl: boolean;
   hasMetaToken: boolean;
+  hasTelegramToken: boolean;
   metaPhoneId: string;
+  telegramChatId: string;
   externalDeliveryReady: boolean;
   source: 'DATABASE' | 'ENV' | 'UNCONFIGURED';
 }
@@ -33,6 +35,7 @@ interface WhatsAppAlertRow {
   webhook_url_enc: string | null;
   meta_token_enc: string | null;
   meta_phone_id: string | null;
+  telegram_chat_id?: string | null;
   notify_on_signup: number;
   notify_on_login: number;
   notify_on_order: number;
@@ -43,6 +46,8 @@ export function normalizeWhatsAppDigits(phone: string): string {
   if (digits.length === 10) return `91${digits}`;
   return digits;
 }
+
+const SUPPORTED_PROVIDERS: WhatsAppProvider[] = ['CALLMEBOT', 'TEXTMEBOT', 'TELEGRAM', 'WEBHOOK', 'META_CLOUD'];
 
 export function getWhatsAppAlertStatus(restaurantId = DEFAULT_RESTAURANT_ID): WhatsAppAlertStatus {
   let row: WhatsAppAlertRow | undefined;
@@ -59,32 +64,43 @@ export function getWhatsAppAlertStatus(restaurantId = DEFAULT_RESTAURANT_ID): Wh
   const dbMetaToken = row?.meta_token_enc ? decryptSecret(row.meta_token_enc).trim() : '';
 
   const envCallMeBot = String(process.env.CALLMEBOT_APIKEY || '').trim();
+  const envTextMeBot = String(process.env.TEXTMEBOT_APIKEY || '').trim();
+  const envTelegramToken = String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+  const envTelegramChatId = String(process.env.TELEGRAM_CHAT_ID || '').trim();
   const envWebhook = String(process.env.WHATSAPP_WEBHOOK_URL || '').trim();
   const envMetaToken = String(process.env.WHATSAPP_CLOUD_TOKEN || '').trim();
   const envMetaPhoneId = String(process.env.WHATSAPP_CLOUD_PHONE_NUMBER_ID || '').trim();
   const envPhone = String(process.env.WHATSAPP_ALERT_PHONE || '').trim();
 
   const provider: WhatsAppProvider =
-    row?.provider === 'WEBHOOK' || row?.provider === 'META_CLOUD' || row?.provider === 'CALLMEBOT'
-      ? row.provider
-      : envWebhook
-        ? 'WEBHOOK'
-        : envMetaToken
-          ? 'META_CLOUD'
-          : 'CALLMEBOT';
+    row?.provider && SUPPORTED_PROVIDERS.includes(row.provider as WhatsAppProvider)
+      ? (row.provider as WhatsAppProvider)
+      : envTelegramToken
+        ? 'TELEGRAM'
+        : envTextMeBot
+          ? 'TEXTMEBOT'
+          : envWebhook
+            ? 'WEBHOOK'
+            : envMetaToken
+              ? 'META_CLOUD'
+              : 'CALLMEBOT';
 
-  const hasCallMeBotKey = Boolean(dbCallMeBot || envCallMeBot);
+  const hasCallMeBotKey = Boolean(dbCallMeBot || envCallMeBot || envTextMeBot);
   const hasWebhookUrl = Boolean(dbWebhook || envWebhook);
   const hasMetaToken = Boolean(dbMetaToken || envMetaToken);
+  const hasTelegramToken = Boolean(dbCallMeBot || envTelegramToken);
   const metaPhoneId = String(row?.meta_phone_id || envMetaPhoneId || '').trim();
+  const telegramChatId = String(row?.telegram_chat_id || envTelegramChatId || '').trim();
 
   const externalDeliveryReady =
-    (provider === 'CALLMEBOT' && hasCallMeBotKey) ||
+    (provider === 'CALLMEBOT' && Boolean(dbCallMeBot || envCallMeBot)) ||
+    (provider === 'TEXTMEBOT' && Boolean(dbCallMeBot || envTextMeBot)) ||
+    (provider === 'TELEGRAM' && Boolean(dbCallMeBot || envTelegramToken) && Boolean(telegramChatId)) ||
     (provider === 'WEBHOOK' && hasWebhookUrl) ||
     (provider === 'META_CLOUD' && hasMetaToken && Boolean(metaPhoneId));
 
   const hasDbCreds = Boolean(dbCallMeBot || dbWebhook || dbMetaToken);
-  const hasEnvCreds = Boolean(envCallMeBot || envWebhook || envMetaToken);
+  const hasEnvCreds = Boolean(envCallMeBot || envTextMeBot || envTelegramToken || envWebhook || envMetaToken);
 
   return {
     isEnabled: row ? Boolean(row.is_enabled) : true,
@@ -96,7 +112,9 @@ export function getWhatsAppAlertStatus(restaurantId = DEFAULT_RESTAURANT_ID): Wh
     hasCallMeBotKey,
     hasWebhookUrl,
     hasMetaToken,
+    hasTelegramToken,
     metaPhoneId,
+    telegramChatId,
     externalDeliveryReady,
     source: hasDbCreds ? 'DATABASE' : hasEnvCreds ? 'ENV' : 'UNCONFIGURED',
   };
@@ -108,6 +126,8 @@ export function saveWhatsAppAlertConfig(
     provider?: WhatsAppProvider;
     ownerPhone?: string;
     callmebotApiKey?: string;
+    telegramBotToken?: string;
+    telegramChatId?: string;
     webhookUrl?: string;
     metaToken?: string;
     metaPhoneId?: string;
@@ -126,10 +146,12 @@ export function saveWhatsAppAlertConfig(
     (existing?.provider as WhatsAppProvider | undefined) ||
     'CALLMEBOT';
   const nextPhone = (input.ownerPhone || existing?.owner_phone || DEFAULT_OWNER_WHATSAPP).trim();
-  const nextCallMeBotEnc =
-    input.callmebotApiKey && input.callmebotApiKey.trim()
-      ? encryptSecret(input.callmebotApiKey.trim())
-      : existing?.callmebot_apikey_enc || null;
+
+  const rawSharedSecret = input.telegramBotToken?.trim() || input.callmebotApiKey?.trim() || '';
+  const nextCallMeBotEnc = rawSharedSecret
+    ? encryptSecret(rawSharedSecret)
+    : existing?.callmebot_apikey_enc || null;
+
   const nextWebhookEnc =
     input.webhookUrl && input.webhookUrl.trim()
       ? encryptSecret(input.webhookUrl.trim())
@@ -142,13 +164,17 @@ export function saveWhatsAppAlertConfig(
     input.metaPhoneId !== undefined
       ? input.metaPhoneId.trim() || null
       : existing?.meta_phone_id || null;
+  const nextTelegramChatId =
+    input.telegramChatId !== undefined
+      ? input.telegramChatId.trim() || null
+      : existing?.telegram_chat_id || null;
 
   db.prepare(
     `INSERT INTO whatsapp_alert_config (
       restaurant_id, is_enabled, provider, owner_phone,
-      callmebot_apikey_enc, webhook_url_enc, meta_token_enc, meta_phone_id,
+      callmebot_apikey_enc, webhook_url_enc, meta_token_enc, meta_phone_id, telegram_chat_id,
       notify_on_signup, notify_on_login, notify_on_order, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))
     ON CONFLICT(restaurant_id) DO UPDATE SET
       is_enabled = excluded.is_enabled,
       provider = excluded.provider,
@@ -157,6 +183,7 @@ export function saveWhatsAppAlertConfig(
       webhook_url_enc = excluded.webhook_url_enc,
       meta_token_enc = excluded.meta_token_enc,
       meta_phone_id = excluded.meta_phone_id,
+      telegram_chat_id = excluded.telegram_chat_id,
       notify_on_signup = excluded.notify_on_signup,
       notify_on_login = excluded.notify_on_login,
       notify_on_order = excluded.notify_on_order,
@@ -170,6 +197,7 @@ export function saveWhatsAppAlertConfig(
     nextWebhookEnc,
     nextMetaTokenEnc,
     nextMetaPhoneId,
+    nextTelegramChatId,
     input.notifyOnSignup !== undefined ? (input.notifyOnSignup ? 1 : 0) : existing ? existing.notify_on_signup : 1,
     input.notifyOnLogin !== undefined ? (input.notifyOnLogin ? 1 : 0) : existing ? existing.notify_on_login : 1,
     input.notifyOnOrder !== undefined ? (input.notifyOnOrder ? 1 : 0) : existing ? existing.notify_on_order : 1
@@ -189,7 +217,6 @@ export async function dispatchWhatsAppAlert(params: {
   const restaurantId = params.restaurantId || DEFAULT_RESTAURANT_ID;
   const status = getWhatsAppAlertStatus(restaurantId);
 
-  // Always record in Admin Notifications Feed + Realtime Socket/SSE
   try {
     const notifId = `notif_${crypto.randomBytes(6).toString('hex')}`;
     const notifCategory = params.kind === 'ORDER' ? 'ORDER' : 'SYSTEM';
@@ -239,6 +266,53 @@ export async function dispatchWhatsAppAlert(params: {
   const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
+    if (status.provider === 'TELEGRAM') {
+      const botToken =
+        (row?.callmebot_apikey_enc ? decryptSecret(row.callmebot_apikey_enc).trim() : '') ||
+        String(process.env.TELEGRAM_BOT_TOKEN || '').trim();
+      const chatId = status.telegramChatId;
+      if (!botToken || !chatId) {
+        return {
+          delivered: false,
+          channel: 'TELEGRAM_UNCONFIGURED',
+          error: 'Telegram Bot Token & Chat ID are required.',
+        };
+      }
+      const resp = await fetch(`https://api.telegram.org/bot${encodeURIComponent(botToken)}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: chatId,
+          text: params.message,
+        }),
+        signal: controller.signal,
+      });
+      if (!resp.ok) {
+        return { delivered: false, channel: 'TELEGRAM', error: `Telegram HTTP ${resp.status}` };
+      }
+      return { delivered: true, channel: 'TELEGRAM' };
+    }
+
+    if (status.provider === 'TEXTMEBOT') {
+      const apiKey =
+        (row?.callmebot_apikey_enc ? decryptSecret(row.callmebot_apikey_enc).trim() : '') ||
+        String(process.env.TEXTMEBOT_APIKEY || '').trim();
+      if (!apiKey) {
+        return {
+          delivered: false,
+          channel: 'TEXTMEBOT_UNCONFIGURED',
+          error: 'TextMeBot API Key is not configured yet.',
+        };
+      }
+      const phoneDigits = `+${normalizeWhatsAppDigits(status.ownerPhone)}`;
+      const url = `https://api.textmebot.com/send.php?recipient=${encodeURIComponent(phoneDigits)}&apikey=${encodeURIComponent(apiKey)}&text=${encodeURIComponent(params.message)}`;
+      const resp = await fetch(url, { method: 'GET', signal: controller.signal });
+      if (!resp.ok) {
+        return { delivered: false, channel: 'TEXTMEBOT', error: `TextMeBot HTTP ${resp.status}` };
+      }
+      return { delivered: true, channel: 'TEXTMEBOT' };
+    }
+
     if (status.provider === 'CALLMEBOT') {
       const apiKey =
         (row?.callmebot_apikey_enc ? decryptSecret(row.callmebot_apikey_enc).trim() : '') ||
@@ -267,7 +341,7 @@ export async function dispatchWhatsAppAlert(params: {
         return {
           delivered: false,
           channel: 'WEBHOOK_UNCONFIGURED',
-          error: 'WhatsApp Webhook URL is not configured yet.',
+          error: 'Webhook URL is not configured yet.',
         };
       }
       const resp = await fetch(webhookUrl, {
@@ -328,7 +402,7 @@ export async function dispatchWhatsAppAlert(params: {
     return {
       delivered: false,
       channel: status.provider,
-      error: err instanceof Error ? err.message : 'WhatsApp dispatch failed',
+      error: err instanceof Error ? err.message : 'Alert dispatch failed',
     };
   } finally {
     clearTimeout(timeout);

@@ -1097,9 +1097,11 @@ export function registerRestaurantRoutes(app: Express): void {
     (req: EleganceAuthedRequest, res) => {
       const schema = z.object({
         isEnabled: z.boolean().optional(),
-        provider: z.enum(['CALLMEBOT', 'WEBHOOK', 'META_CLOUD']).optional(),
+        provider: z.enum(['CALLMEBOT', 'TEXTMEBOT', 'TELEGRAM', 'WEBHOOK', 'META_CLOUD']).optional(),
         ownerPhone: z.string().trim().min(8).max(20).optional(),
-        callmebotApiKey: z.string().trim().max(120).optional(),
+        callmebotApiKey: z.string().trim().max(180).optional(),
+        telegramBotToken: z.string().trim().max(180).optional(),
+        telegramChatId: z.string().trim().max(80).optional(),
         webhookUrl: z.string().trim().max(500).optional(),
         metaToken: z.string().trim().max(400).optional(),
         metaPhoneId: z.string().trim().max(80).optional(),
