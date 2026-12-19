@@ -673,7 +673,7 @@ export function EleganceAuthPages({
     setError('');
     setBusy(true);
     try {
-      const res = await apiRequest<{ ok: boolean; user: UserProfile }>(
+      const res = await apiRequest<{ ok: boolean; token?: string; user: UserProfile }>(
         '/api/elegance/auth/profile-setup',
         {
           method: 'PATCH',
@@ -686,6 +686,9 @@ export function EleganceAuthPages({
           },
         }
       );
+      if (res.token) {
+        setAuthToken(res.token);
+      }
       handleSignedInRedirect(res.user, 'Profile preferences saved.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update profile.');

@@ -10,11 +10,23 @@ export function getSessionSecret(): string {
   }
   if (cachedRuntimeSecret) return cachedRuntimeSecret;
 
+  // On Vercel serverless, derive a deterministic secret across cold containers if SESSION_SECRET env wasn't added
+  if (process.env.VERCEL === '1') {
+    const seed =
+      process.env.CLERK_SECRET_KEY ||
+      process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+      process.env.VERCEL_URL ||
+      'elegance-restaurant-vercel-session-seed-2026';
+    cachedRuntimeSecret = crypto
+      .createHash('sha256')
+      .update(`sanju-vercel-secret:${seed}`)
+      .digest('hex');
+    return cachedRuntimeSecret;
+  }
+
   const baseDir = process.env.SANJU_DB_PATH
     ? path.dirname(path.resolve(process.env.SANJU_DB_PATH))
-    : process.env.VERCEL === '1'
-      ? '/tmp'
-      : process.cwd();
+    : process.cwd();
   const secretFile = path.join(baseDir, '.sanju-secret');
 
   try {
@@ -55,10 +67,25 @@ export function hashValue(value: string): string {
   return crypto.createHash('sha256').update(`${value}:${getSessionSecret()}`).digest('hex');
 }
 
+export interface PortableSessionUser {
+  id: string;
+  clerkUserId?: string;
+  email?: string | null;
+  phone?: string | null;
+  fullName?: string;
+  role?: string;
+  avatarUrl?: string | null;
+  preferredCuisine?: string | null;
+  defaultAddress?: string | null;
+  profileCompleted?: boolean;
+  emailVerified?: boolean;
+}
+
 export interface SessionTokenPayload {
   sub: string;
   mfaVerified?: boolean;
   sessionId?: string;
+  u?: PortableSessionUser;
   exp: number;
   iat: number;
 }

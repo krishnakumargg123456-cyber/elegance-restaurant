@@ -875,4 +875,42 @@ test('E2E 7: WhatsApp auth alert settings persist encrypted and customer login/s
     .get(`%${uniqueEmail}%`) as { title: string; message: string } | undefined;
   assert.ok(notifRow, 'Expected signup notification to be logged for Admin/Owner');
   assert.ok(notifRow.message.includes('WhatsApp Alert Tester'));
+
+  // Simulate Vercel cold serverless container: user exists in signed token/cookie, missing from fresh /tmp DB
+  const googleSim = await reqJson<{ token: string; user: { id: string; email: string } }>('/api/auth/google', {
+    method: 'POST',
+    body: {
+      fullName: 'Vercel Stateless Guest',
+      email: `vercel.guest.${Date.now()}@gmail.com`,
+      consentAccepted: true,
+    },
+  });
+  assert.equal(googleSim.status, 200);
+  const gCookie = googleSim.setCookies[0].split(';')[0];
+  db.prepare(`DELETE FROM users WHERE id = ?`).run(googleSim.data.user.id);
+
+  const meCold = await reqJson<{ user: { id: string; full_name: string } }>('/api/auth/me', {
+    cookie: gCookie,
+  });
+  assert.equal(meCold.status, 200);
+  assert.equal(meCold.data.user.id, googleSim.data.user.id);
+  assert.equal(meCold.data.user.full_name, 'Vercel Stateless Guest');
+
+  const profCold = await reqJson<{ ok: boolean; token?: string; user: { profileCompleted: boolean } }>(
+    '/api/elegance/auth/profile-setup',
+    {
+      method: 'PATCH',
+      cookie: gCookie,
+      body: {
+        fullName: 'Vercel Stateless Guest',
+        phone: '+919693533817',
+        defaultAddress: 'NH-19 Chaumuhan, Mathura',
+        preferredCuisine: 'Indian',
+      },
+    }
+  );
+  assert.equal(profCold.status, 200);
+  assert.equal(profCold.data.ok, true);
+  assert.equal(profCold.data.user.profileCompleted, true);
+  assert.ok(profCold.data.token);
 });

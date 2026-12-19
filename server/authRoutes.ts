@@ -15,6 +15,7 @@ import {
   verifyPassword,
   verifySessionToken,
   verifyTotpCode,
+  type SessionTokenPayload,
 } from './security.ts';
 import { disconnectUserSockets } from './socket.ts';
 import { notifyOwnerAuthActivity } from './whatsappNotify.ts';
@@ -89,6 +90,94 @@ export function clearSessionCookie(res: Response): void {
   });
 }
 
+function buildPortableClaimsForUser(userId: string): SessionTokenPayload['u'] | undefined {
+  try {
+    const row = db
+      .prepare(
+        `SELECT id, clerk_user_id, email, phone, full_name, COALESCE(role, 'CUSTOMER') as role,
+                avatar_url, preferred_cuisine, default_address,
+                COALESCE(profile_completed, 0) as profile_completed,
+                COALESCE(email_verified, 0) as email_verified
+         FROM users WHERE id = ?`
+      )
+      .get(userId) as
+      | {
+          id: string;
+          clerk_user_id: string;
+          email: string | null;
+          phone: string | null;
+          full_name: string;
+          role: string;
+          avatar_url: string | null;
+          preferred_cuisine: string | null;
+          default_address: string | null;
+          profile_completed: number;
+          email_verified: number;
+        }
+      | undefined;
+    if (!row) return undefined;
+    const compactAvatar =
+      row.avatar_url && row.avatar_url.length <= 500 && !row.avatar_url.startsWith('data:')
+        ? row.avatar_url
+        : null;
+    return {
+      id: row.id,
+      clerkUserId: row.clerk_user_id,
+      email: row.email,
+      phone: row.phone,
+      fullName: row.full_name,
+      role: row.role,
+      avatarUrl: compactAvatar,
+      preferredCuisine: row.preferred_cuisine,
+      defaultAddress: row.default_address,
+      profileCompleted: Boolean(row.profile_completed),
+      emailVerified: Boolean(row.email_verified),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function rehydrateUserFromVerifiedToken(payload: SessionTokenPayload): void {
+  if (!payload.u || !payload.sub) return;
+  try {
+    const u = payload.u;
+    const existing = db.prepare(`SELECT id FROM users WHERE id = ?`).get(payload.sub);
+    if (existing) return;
+    const safeRole = ['OWNER', 'ADMIN', 'MANAGER', 'CUSTOMER'].includes(String(u.role || 'CUSTOMER'))
+      ? String(u.role || 'CUSTOMER')
+      : 'CUSTOMER';
+    db.transaction(() => {
+      db.prepare(
+        `INSERT OR IGNORE INTO users (
+          id, clerk_user_id, email, phone, full_name, avatar_url, preferred_cuisine, default_address,
+          role, permissions_json, status, is_active, email_verified, profile_completed
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', 'ACTIVE', 1, ?, ?)`
+      ).run(
+        payload.sub,
+        u.clerkUserId || `user_vercel_${payload.sub}`,
+        u.email || null,
+        u.phone || null,
+        u.fullName || 'ÉLÉGANCE Guest',
+        u.avatarUrl || null,
+        u.preferredCuisine || 'Indian',
+        u.defaultAddress || null,
+        safeRole,
+        u.emailVerified ? 1 : 0,
+        u.profileCompleted ? 1 : 0
+      );
+      db.prepare(`INSERT OR IGNORE INTO customers (id, user_id, phone, name) VALUES (?, ?, ?, ?)`).run(
+        `cus_${payload.sub}`,
+        payload.sub,
+        u.phone || null,
+        u.fullName || 'ÉLÉGANCE Guest'
+      );
+    })();
+  } catch {
+    // non-fatal hydration guard
+  }
+}
+
 export function createUserSession(
   userId: string,
   req: Request,
@@ -112,7 +201,8 @@ export function createUserSession(
     // fallback if running minimal schema
   }
 
-  const token = signSessionToken({ sub: userId, mfaVerified, sessionId: jti }, ttlSeconds);
+  const portableClaims = buildPortableClaimsForUser(userId);
+  const token = signSessionToken({ sub: userId, mfaVerified, sessionId: jti, u: portableClaims }, ttlSeconds);
   if (res) {
     setSessionCookie(res, token, rememberMe);
   }
@@ -196,7 +286,7 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
     res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     return;
   }
-  const user = db
+  let user = db
     .prepare(
       `SELECT id, clerk_user_id, email, phone, username, full_name, status,
               COALESCE(role, 'CUSTOMER') as role,
@@ -206,6 +296,20 @@ export function requireAuth(req: AuthedRequest, res: Response, next: NextFunctio
        FROM users WHERE id = ?`
     )
     .get(payload.sub) as (AuthUser & { anonymized_at: string | null }) | undefined;
+
+  if (!user && payload.u) {
+    rehydrateUserFromVerifiedToken(payload);
+    user = db
+      .prepare(
+        `SELECT id, clerk_user_id, email, phone, username, full_name, status,
+                COALESCE(role, 'CUSTOMER') as role,
+                COALESCE(is_active, 1) as is_active,
+                COALESCE(email_verified, 0) as email_verified,
+                mfa_enabled, must_change_password, anonymized_at
+         FROM users WHERE id = ?`
+      )
+      .get(payload.sub) as (AuthUser & { anonymized_at: string | null }) | undefined;
+  }
 
   if (!user || user.anonymized_at) {
     res.status(401).json({ error: 'Account not found or deleted' });
@@ -242,7 +346,7 @@ export function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunct
   if (token) {
     const payload = verifySessionToken(token);
     if (payload) {
-      const user = db
+      let user = db
         .prepare(
           `SELECT id, clerk_user_id, email, phone, username, full_name, status,
                   COALESCE(role, 'CUSTOMER') as role,
@@ -252,6 +356,19 @@ export function optionalAuth(req: AuthedRequest, _res: Response, next: NextFunct
            FROM users WHERE id = ?`
         )
         .get(payload.sub) as (AuthUser & { anonymized_at: string | null }) | undefined;
+      if (!user && payload.u) {
+        rehydrateUserFromVerifiedToken(payload);
+        user = db
+          .prepare(
+            `SELECT id, clerk_user_id, email, phone, username, full_name, status,
+                    COALESCE(role, 'CUSTOMER') as role,
+                    COALESCE(is_active, 1) as is_active,
+                    COALESCE(email_verified, 0) as email_verified,
+                    mfa_enabled, must_change_password, anonymized_at
+             FROM users WHERE id = ?`
+          )
+          .get(payload.sub) as (AuthUser & { anonymized_at: string | null }) | undefined;
+      }
       if (user && !user.anonymized_at && user.status !== 'SUSPENDED' && user.is_active) {
         let sessionValid = true;
         if (payload.sessionId) {

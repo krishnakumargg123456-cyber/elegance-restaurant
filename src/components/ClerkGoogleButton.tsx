@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ClerkProvider, HandleSSOCallback, useAuth, useClerk, useSignIn } from '@clerk/react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ClerkProvider, HandleSSOCallback, useAuth, useClerk, useSignIn, useSignUp } from '@clerk/react';
 import { apiRequest, setAuthToken } from '../lib/api';
 import type { UserProfile } from '../types/sanju';
 
@@ -27,6 +27,7 @@ function GoogleLogoSvg() {
 }
 
 const NEXT_STORAGE_KEY = 'elegance_clerk_next';
+const OAUTH_PENDING_KEY = 'elegance_clerk_oauth_pending';
 
 function getCurrentSafeNext(): string {
   if (typeof window === 'undefined') return '';
@@ -39,6 +40,23 @@ function getCurrentSafeNext(): string {
     // ignore storage errors
   }
   return '';
+}
+
+function setOAuthPendingFlag(pending: boolean) {
+  try {
+    if (pending) window.sessionStorage.setItem(OAUTH_PENDING_KEY, '1');
+    else window.sessionStorage.removeItem(OAUTH_PENDING_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function hasOAuthPendingFlag(): boolean {
+  try {
+    return window.sessionStorage.getItem(OAUTH_PENDING_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 function ClerkOAuthInner({
@@ -55,9 +73,11 @@ function ClerkOAuthInner({
   onError: (msg: string) => void;
 }) {
   const { signIn, fetchStatus } = useSignIn();
+  const { signUp } = useSignUp();
   const { isLoaded: authLoaded, isSignedIn, getToken } = useAuth();
-  const { signOut } = useClerk();
+  const clerk = useClerk();
   const [busy, setBusy] = useState(false);
+  const [exchanging, setExchanging] = useState(false);
 
   const onSignedInRef = useRef(onSignedIn);
   const onErrorRef = useRef(onError);
@@ -69,57 +89,80 @@ function ClerkOAuthInner({
   }, [onSignedIn, onError]);
 
   const isCallback =
-    typeof window !== 'undefined' && window.location.search.includes('clerk_callback=1');
+    typeof window !== 'undefined' &&
+    (window.location.search.includes('clerk_callback=1') ||
+      window.location.search.includes('__clerk_'));
 
   const safeNext = getCurrentSafeNext();
   const basePath = redirectPath.split('?')[0] || '/login';
-  const completeUrl = safeNext ? `${basePath}?next=${encodeURIComponent(safeNext)}` : basePath;
-  const callbackUrl = safeNext
+  const completePath = safeNext ? `${basePath}?next=${encodeURIComponent(safeNext)}` : basePath;
+  const callbackPath = safeNext
     ? `${basePath}?clerk_callback=1&next=${encodeURIComponent(safeNext)}`
     : `${basePath}?clerk_callback=1`;
 
-  useEffect(() => {
-    if (!authLoaded || !isSignedIn || exchangedRef.current) return;
-    let cancelled = false;
-    exchangedRef.current = true;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const completeUrl = origin ? `${origin}${completePath}` : completePath;
+  const callbackUrl = origin ? `${origin}${callbackPath}` : callbackPath;
 
-    (async () => {
+  const performExchange = useCallback(
+    async (explicitSessionId?: string | null) => {
+      if (exchangedRef.current) return;
+      exchangedRef.current = true;
+      setExchanging(true);
       try {
-        const clerkToken = await getToken();
-        if (!clerkToken || cancelled) {
+        let clerkToken: string | null = null;
+        if (explicitSessionId && clerk.session?.id !== explicitSessionId) {
+          await clerk.setActive?.({ session: explicitSessionId }).catch(() => {});
+        }
+        // Retry briefly in case Clerk's session JWT becomes ready right after finalize()
+        for (let attempt = 0; attempt < 5; attempt++) {
+          clerkToken = (await clerk.session?.getToken().catch(() => null)) || (await getToken().catch(() => null));
+          if (clerkToken) break;
+          await new Promise((r) => window.setTimeout(r, 250));
+        }
+
+        if (!clerkToken) {
           exchangedRef.current = false;
+          setExchanging(false);
+          onErrorRef.current('Google sign-in completed, but session token was not ready. Please tap Continue with Google once more.');
           return;
         }
+
         const res = await apiRequest<{ token: string; user: UserProfile }>('/api/auth/clerk/exchange', {
           method: 'POST',
           body: { clerkToken },
         });
-        if (cancelled) return;
         setAuthToken(res.token);
+        setOAuthPendingFlag(false);
         try {
           window.sessionStorage.removeItem(NEXT_STORAGE_KEY);
         } catch {
           // ignore
         }
-        await signOut().catch(() => {});
+        setExchanging(false);
         onSignedInRef.current(res.user, 'Signed in via Google.');
       } catch (err) {
         exchangedRef.current = false;
-        await signOut().catch(() => {});
-        if (!cancelled) {
-          onErrorRef.current(
-            err instanceof Error ? err.message : 'Unable to complete Clerk Google sign-in.'
-          );
-        }
+        setExchanging(false);
+        setOAuthPendingFlag(false);
+        onErrorRef.current(
+          err instanceof Error ? err.message : 'Unable to complete Google account creation.'
+        );
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [authLoaded, isSignedIn, getToken, signOut]);
+    },
+    [clerk, getToken]
+  );
+
+  // Auto-exchange whenever Clerk finishes Google OAuth and marks user signed in
+  useEffect(() => {
+    if (!authLoaded || !isSignedIn || exchangedRef.current) return;
+    if (!isCallback && !hasOAuthPendingFlag()) return;
+    void performExchange();
+  }, [authLoaded, isSignedIn, isCallback, performExchange]);
 
   async function triggerGoogleOAuth() {
     if (!authLoaded || !signIn) return;
+    onErrorRef.current('');
     setBusy(true);
     try {
       const nextVal = getCurrentSafeNext();
@@ -129,18 +172,30 @@ function ClerkOAuthInner({
       } catch {
         // ignore
       }
+
+      // If user already has a valid Clerk session in this browser, exchange it right away
+      if (isSignedIn) {
+        setOAuthPendingFlag(true);
+        await performExchange();
+        setBusy(false);
+        return;
+      }
+
+      setOAuthPendingFlag(true);
       const { error } = await signIn.sso({
         strategy: 'oauth_google',
         redirectUrl: completeUrl,
         redirectCallbackUrl: callbackUrl,
       });
       if (error) {
+        setOAuthPendingFlag(false);
         setBusy(false);
         onErrorRef.current(
           error.longMessage || error.message || 'Google OAuth redirect failed.'
         );
       }
     } catch (err) {
+      setOAuthPendingFlag(false);
       setBusy(false);
       onErrorRef.current(err instanceof Error ? err.message : 'Google OAuth redirect failed.');
     }
@@ -153,38 +208,69 @@ function ClerkOAuthInner({
 
   return (
     <>
-      {isCallback && (
-        <div className="mb-3 rounded-xl border border-[#C6A15B]/30 bg-[#F8F5EF] px-3 py-2 text-xs text-[#242424]">
-          Completing Google verification...
-          <HandleSSOCallback
-            navigateToApp={() => {
-              if (typeof window !== 'undefined') {
-                window.history.replaceState({}, '', completeUrl);
-              }
-            }}
-            navigateToSignIn={() => {
-              if (typeof window !== 'undefined') {
-                window.history.replaceState({}, '', completeUrl);
-              }
-              onErrorRef.current('Please verify your Google sign-in details to continue.');
-            }}
-            navigateToSignUp={() => {
-              if (typeof window !== 'undefined') {
-                window.history.replaceState({}, '', completeUrl);
-              }
-              onErrorRef.current('Additional account verification is needed to finish Google sign-up.');
-            }}
-          />
+      <div id="clerk-captcha" />
+      {(isCallback || exchanging) && (
+        <div className="mb-3 rounded-xl border border-[#C6A15B]/45 bg-[#F8F5EF] px-3.5 py-2.5 text-xs font-medium text-[#2B1710]">
+          Completing Google sign-in &amp; setting up your ÉLÉGANCE account...
+          {isCallback && (
+            <HandleSSOCallback
+              navigateToApp={async ({ session }) => {
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState({}, '', completePath);
+                }
+                await performExchange(session?.id || null);
+              }}
+              navigateToSignIn={() => {
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState({}, '', completePath);
+                }
+                setOAuthPendingFlag(false);
+                if (signIn?.existingSession?.sessionId) {
+                  void performExchange(signIn.existingSession.sessionId);
+                  return;
+                }
+                onErrorRef.current('Google verification needs one more step — please click Continue with Google again.');
+              }}
+              navigateToSignUp={async () => {
+                if (typeof window !== 'undefined') {
+                  window.history.replaceState({}, '', completePath);
+                }
+                // Try automatic completion if only legal acceptance or minor transfer field is missing
+                try {
+                  if (signUp?.missingFields?.includes('legal_accepted') && typeof signUp.update === 'function') {
+                    await signUp.update({ legalAccepted: true });
+                    if (signUp.status === 'complete' && signUp.createdSessionId) {
+                      await performExchange(signUp.createdSessionId);
+                      return;
+                    }
+                  }
+                } catch {
+                  // fall through to clear message
+                }
+                setOAuthPendingFlag(false);
+                if (signUp?.createdSessionId) {
+                  await performExchange(signUp.createdSessionId);
+                  return;
+                }
+                const missing = signUp?.missingFields?.length
+                  ? ` (${signUp.missingFields.join(', ')})`
+                  : '';
+                onErrorRef.current(
+                  `Google account setup needs additional details in Clerk${missing}. Please use Create Account below or check Clerk Sign-up settings.`
+                );
+              }}
+            />
+          )}
         </div>
       )}
       <button
         type="button"
-        disabled={!authLoaded || busy || fetchStatus === 'fetching'}
+        disabled={!authLoaded || busy || exchanging || fetchStatus === 'fetching'}
         onClick={triggerGoogleOAuth}
         className={buttonClass}
       >
         <GoogleLogoSvg />
-        <span>{busy ? 'Connecting to Google...' : label}</span>
+        <span>{exchanging ? 'Creating Your Account...' : busy ? 'Connecting to Google...' : label}</span>
       </button>
     </>
   );

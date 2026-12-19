@@ -616,7 +616,14 @@ export function registerEleganceAuthRoutes(app: Express): void {
       }
     })();
 
-    res.json({ ok: true, user: buildUserProfileResponse(req.authUser!.id) });
+    const { token: refreshedToken } = createUserSession(
+      req.authUser!.id,
+      req,
+      Boolean(req.tokenPayload?.mfaVerified),
+      false,
+      res
+    );
+    res.json({ ok: true, token: refreshedToken, user: buildUserProfileResponse(req.authUser!.id) });
   });
 
   // 5. Staff Invitation Acceptance (ADMIN or MANAGER provisioned exclusively via Owner invite)
