@@ -34,6 +34,8 @@ export interface EleganceCategory {
 export interface EleganceOffer {
   id: string;
   code: string;
+  title?: string | null;
+  description?: string | null;
   discount_type: 'PERCENT' | 'FLAT_PAISE';
   discount_value: number;
   min_order_paise: number;
@@ -85,6 +87,12 @@ export interface EleganceWebsiteSettings {
   gstRateBps: number;
   heroHeadline: string;
   heroSubtext: string;
+  aboutStory?: string | null;
+  aboutMission?: string | null;
+  aboutVision?: string | null;
+  seoTitle?: string | null;
+  seoDescription?: string | null;
+  ogImageUrl?: string | null;
 }
 
 export interface EleganceCartEntry {
@@ -122,8 +130,10 @@ export interface OnlineOrderRecord {
   gst_paise: number;
   delivery_fee_paise: number;
   total_paise: number;
-  payment_method: 'UPI' | 'CARD' | 'NET_BANKING' | 'COD' | 'PAY_AT_RESTAURANT' | 'CASH';
+  payment_method: 'UPI' | 'CARD' | 'NET_BANKING' | 'WALLET' | 'RAZORPAY' | 'COD' | 'PAY_AT_RESTAURANT' | 'CASH';
   payment_status: 'PENDING' | 'VERIFIED' | 'FAILED' | 'REFUNDED';
+  gateway_order_id?: string | null;
+  gateway_payment_id?: string | null;
   status:
     | 'ORDER_PLACED'
     | 'ORDER_CONFIRMED'

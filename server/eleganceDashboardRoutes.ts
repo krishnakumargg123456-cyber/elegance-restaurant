@@ -862,6 +862,67 @@ export function registerEleganceDashboardRoutes(app: Express): void {
         )
         .all(DEFAULT_RESTAURANT_ID);
 
+      const reviewStats = db
+        .prepare(
+          `SELECT COUNT(*) as reviewCount,
+                  COALESCE(AVG(rating), 0) as avgRating,
+                  COALESCE(SUM(CASE WHEN rating = 5 THEN 1 ELSE 0 END), 0) as fiveStarReviews,
+                  COALESCE(SUM(CASE WHEN reply_text IS NULL OR reply_text = '' THEN 1 ELSE 0 END), 0) as unrepliedReviews
+           FROM reviews WHERE restaurant_id = ?`
+        )
+        .get(DEFAULT_RESTAURANT_ID) as {
+          reviewCount: number;
+          avgRating: number;
+          fiveStarReviews: number;
+          unrepliedReviews: number;
+        };
+
+      const supportStats = db
+        .prepare(
+          `SELECT COUNT(*) as totalSupportRequests,
+                  COALESCE(SUM(CASE WHEN status IN ('OPEN', 'IN_PROGRESS') THEN 1 ELSE 0 END), 0) as openSupportRequests,
+                  COALESCE(SUM(CASE WHEN status = 'RESOLVED' THEN 1 ELSE 0 END), 0) as resolvedSupportRequests
+           FROM customer_requests WHERE restaurant_id = ?`
+        )
+        .get(DEFAULT_RESTAURANT_ID) as {
+          totalSupportRequests: number;
+          openSupportRequests: number;
+          resolvedSupportRequests: number;
+        };
+
+      const newsletterCountRow = db
+        .prepare(`SELECT COUNT(*) as cnt FROM newsletter_subscribers WHERE status = 'ACTIVE'`)
+        .get() as { cnt: number };
+
+      const recentSubscribers = db
+        .prepare(
+          `SELECT email, created_at FROM newsletter_subscribers WHERE status = 'ACTIVE' ORDER BY created_at DESC LIMIT 12`
+        )
+        .all() as Array<{ email: string; created_at: string }>;
+
+      const couponPerformance = db
+        .prepare(
+          `SELECT code, title, discount_type, discount_value, used_count, is_active
+           FROM coupons WHERE restaurant_id = ? ORDER BY used_count DESC, code ASC`
+        )
+        .all(DEFAULT_RESTAURANT_ID) as Array<{
+          code: string;
+          title: string | null;
+          discount_type: string;
+          discount_value: number;
+          used_count: number;
+          is_active: number;
+        }>;
+
+      const totalDiscountGivenPaise = unified.allOrders.reduce(
+        (acc, o) => acc + (o.status !== 'CANCELLED' ? Number(o.discount_paise || 0) : 0),
+        0
+      );
+
+      const galleryStats = db
+        .prepare(`SELECT COUNT(*) as cnt FROM elegance_gallery WHERE restaurant_id = ? AND is_active = 1`)
+        .get(DEFAULT_RESTAURANT_ID) as { cnt: number };
+
       res.json({
         revenueAuthorized,
         range,
@@ -922,6 +983,22 @@ export function registerEleganceDashboardRoutes(app: Express): void {
           quantity: d.quantity,
           revenuePaise: revenueAuthorized ? d.revenuePaise : null,
         })),
+        websiteEngagement: {
+          reviewCount: Number(reviewStats?.reviewCount || 0),
+          avgRating: Number(Number(reviewStats?.avgRating || 0).toFixed(1)),
+          fiveStarReviews: Number(reviewStats?.fiveStarReviews || 0),
+          unrepliedReviews: Number(reviewStats?.unrepliedReviews || 0),
+          totalSupportRequests: Number(supportStats?.totalSupportRequests || 0),
+          openSupportRequests: Number(supportStats?.openSupportRequests || 0),
+          resolvedSupportRequests: Number(supportStats?.resolvedSupportRequests || 0),
+          newsletterSubscribersCount: Number(newsletterCountRow?.cnt || 0),
+          recentSubscribers,
+          activeCouponsCount: couponPerformance.filter((c) => Boolean(c.is_active)).length,
+          totalCouponRedemptions: couponPerformance.reduce((s, c) => s + Number(c.used_count || 0), 0),
+          totalDiscountGivenPaise: revenueAuthorized ? totalDiscountGivenPaise : null,
+          couponPerformance,
+          publishedGalleryCount: Number(galleryStats?.cnt || 0),
+        },
       });
     }
   );
@@ -1110,7 +1187,11 @@ export function registerEleganceDashboardRoutes(app: Express): void {
         req,
       });
 
-      res.status(201).json({ item: db.prepare(`SELECT * FROM elegance_gallery WHERE id = ?`).get(id) });
+      const createdGallery = db.prepare(`SELECT * FROM elegance_gallery WHERE id = ?`).get(id);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'gallery.updated', {
+        item: createdGallery,
+      });
+      res.status(201).json({ item: createdGallery });
     }
   );
 
@@ -1172,7 +1253,11 @@ export function registerEleganceDashboardRoutes(app: Express): void {
         req,
       });
 
-      res.json({ item: db.prepare(`SELECT * FROM elegance_gallery WHERE id = ?`).get(req.params.id) });
+      const updatedGallery = db.prepare(`SELECT * FROM elegance_gallery WHERE id = ?`).get(req.params.id);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'gallery.updated', {
+        item: updatedGallery,
+      });
+      res.json({ item: updatedGallery });
     }
   );
 
@@ -1193,6 +1278,9 @@ export function registerEleganceDashboardRoutes(app: Express): void {
         targetType: 'elegance_gallery',
         targetId: req.params.id,
         req,
+      });
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'gallery.updated', {
+        deletedId: req.params.id,
       });
       res.json({ ok: true });
     }
@@ -1217,7 +1305,7 @@ export function registerEleganceDashboardRoutes(app: Express): void {
         ogImageUrl: z.string().max(500).optional().or(z.literal('')),
         address: z.string().max(240).optional(),
         phone: z.string().max(40).optional(),
-        email: z.string().email().optional(),
+        email: z.string().email().optional().or(z.literal('')),
         whatsapp: z.string().max(40).optional(),
         openingHoursMonThu: z.string().max(60).optional(),
         openingHoursFriSun: z.string().max(60).optional(),
@@ -1287,7 +1375,11 @@ export function registerEleganceDashboardRoutes(app: Express): void {
         req,
       });
 
-      res.json({ settings: db.prepare(`SELECT * FROM website_settings WHERE restaurant_id = ?`).get(DEFAULT_RESTAURANT_ID) });
+      const updatedSettings = db.prepare(`SELECT * FROM website_settings WHERE restaurant_id = ?`).get(DEFAULT_RESTAURANT_ID);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'website.updated', {
+        settings: updatedSettings,
+      });
+      res.json({ settings: updatedSettings });
     }
   );
 
@@ -1777,7 +1869,11 @@ export function registerEleganceDashboardRoutes(app: Express): void {
       req,
     });
 
-    res.json({ order: db.prepare(`SELECT * FROM online_orders WHERE id = ?`).get(order.id) });
+    const updatedOrder = db.prepare(`SELECT * FROM online_orders WHERE id = ?`).get(order.id);
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'online_order.updated', {
+      order: updatedOrder,
+    });
+    res.json({ order: updatedOrder });
   });
 
   app.post('/api/elegance/customer/reservations/:id/cancel', requireAuth, (req: EleganceAuthedRequest, res) => {
@@ -1816,7 +1912,11 @@ export function registerEleganceDashboardRoutes(app: Express): void {
       req,
     });
 
-    res.json({ reservation: db.prepare(`SELECT * FROM table_reservations WHERE id = ?`).get(reservation.id) });
+    const cancelledRes = db.prepare(`SELECT * FROM table_reservations WHERE id = ?`).get(reservation.id);
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'reservation.updated', {
+      reservation: cancelledRes,
+    });
+    res.json({ reservation: cancelledRes });
   });
 
   app.patch('/api/elegance/customer/reservations/:id', requireAuth, (req: EleganceAuthedRequest, res) => {
@@ -1930,7 +2030,14 @@ export function registerEleganceDashboardRoutes(app: Express): void {
       req,
     });
 
-    res.json({ reservation: db.prepare(`SELECT * FROM table_reservations WHERE id = ?`).get(reservation.id) });
+    const modifiedRes = db.prepare(`SELECT * FROM table_reservations WHERE id = ?`).get(reservation.id);
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'reservation.updated', {
+      reservation: modifiedRes,
+    });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      title: `Reservation Updated · ${String(reservation.customer_name)}`,
+    });
+    res.json({ reservation: modifiedRes });
   });
 
   app.post('/api/elegance/customer/reviews', requireAuth, (req: EleganceAuthedRequest, res) => {
@@ -1946,22 +2053,42 @@ export function registerEleganceDashboardRoutes(app: Express): void {
     }
 
     const revId = `rev_${crypto.randomBytes(6).toString('hex')}`;
-    db.prepare(
-      `INSERT INTO reviews (id, restaurant_id, user_id, reviewer_name, dish_name, rating, food_rating, service_rating, comment, is_featured, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PUBLISHED')`
-    ).run(
-      revId,
-      DEFAULT_RESTAURANT_ID,
-      req.authUser!.id,
-      req.authUser!.full_name,
-      parsed.data.dishName.trim(),
-      parsed.data.rating,
-      parsed.data.rating,
-      parsed.data.rating,
-      parsed.data.comment.trim()
-    );
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO reviews (id, restaurant_id, user_id, reviewer_name, dish_name, rating, food_rating, service_rating, comment, is_featured, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PUBLISHED')`
+      ).run(
+        revId,
+        DEFAULT_RESTAURANT_ID,
+        req.authUser!.id,
+        req.authUser!.full_name,
+        parsed.data.dishName.trim(),
+        parsed.data.rating,
+        parsed.data.rating,
+        parsed.data.rating,
+        parsed.data.comment.trim()
+      );
+      db.prepare(
+        `INSERT INTO owner_notifications (id, restaurant_id, category, title, message, reference_id, severity)
+         VALUES (?, ?, 'REVIEW', ?, ?, ?, ?)`
+      ).run(
+        `notif_${crypto.randomBytes(6).toString('hex')}`,
+        DEFAULT_RESTAURANT_ID,
+        `New ${parsed.data.rating}★ Guest Review`,
+        `${req.authUser!.full_name} reviewed ${parsed.data.dishName.trim()}.`,
+        revId,
+        parsed.data.rating <= 2 ? 'WARNING' : 'INFO'
+      );
+    })();
 
-    res.status(201).json({ review: db.prepare(`SELECT * FROM reviews WHERE id = ?`).get(revId) });
+    const createdRev = db.prepare(`SELECT * FROM reviews WHERE id = ?`).get(revId);
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'review.updated', {
+      review: createdRev,
+    });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      title: `New ${parsed.data.rating}★ Guest Review`,
+    });
+    res.status(201).json({ review: createdRev });
   });
 
   app.post('/api/elegance/customer/requests', requireAuth, (req: EleganceAuthedRequest, res) => {
@@ -1978,22 +2105,42 @@ export function registerEleganceDashboardRoutes(app: Express): void {
     }
 
     const id = `creq_${crypto.randomBytes(6).toString('hex')}`;
-    db.prepare(
-      `INSERT INTO customer_requests (
-        id, restaurant_id, customer_user_id, customer_name, customer_phone, type, subject, message, order_number
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id,
-      DEFAULT_RESTAURANT_ID,
-      req.authUser!.id,
-      req.authUser!.full_name,
-      req.authUser!.phone || null,
-      parsed.data.type,
-      parsed.data.subject.trim(),
-      parsed.data.message.trim(),
-      parsed.data.orderNumber?.trim() || null
-    );
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO customer_requests (
+          id, restaurant_id, customer_user_id, customer_name, customer_phone, type, subject, message, order_number
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        id,
+        DEFAULT_RESTAURANT_ID,
+        req.authUser!.id,
+        req.authUser!.full_name,
+        req.authUser!.phone || null,
+        parsed.data.type,
+        parsed.data.subject.trim(),
+        parsed.data.message.trim(),
+        parsed.data.orderNumber?.trim() || null
+      );
+      db.prepare(
+        `INSERT INTO owner_notifications (id, restaurant_id, category, title, message, reference_id, severity)
+         VALUES (?, ?, 'ORDER', ?, ?, ?, ?)`
+      ).run(
+        `notif_${crypto.randomBytes(6).toString('hex')}`,
+        DEFAULT_RESTAURANT_ID,
+        `Support Ticket: ${parsed.data.subject.trim()}`,
+        `${req.authUser!.full_name} submitted a ${parsed.data.type.toLowerCase()}.`,
+        id,
+        parsed.data.type === 'COMPLAINT' ? 'WARNING' : 'INFO'
+      );
+    })();
 
-    res.status(201).json({ request: db.prepare(`SELECT * FROM customer_requests WHERE id = ?`).get(id) });
+    const createdReq = db.prepare(`SELECT * FROM customer_requests WHERE id = ?`).get(id);
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'customer_request.updated', {
+      request: createdReq,
+    });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      title: `Support Ticket: ${parsed.data.subject.trim()}`,
+    });
+    res.status(201).json({ request: createdReq });
   });
 }

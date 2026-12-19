@@ -227,6 +227,29 @@ export interface AdminReportsData {
   categoryPerformance: Array<{ category: string; dishCount: number; availableCount: number }>;
   lowStockMenuItems: Array<Record<string, unknown>>;
   topDishes: Array<{ name: string; quantity: number; revenuePaise: number | null }>;
+  websiteEngagement?: {
+    reviewCount: number;
+    avgRating: number;
+    fiveStarReviews: number;
+    unrepliedReviews: number;
+    totalSupportRequests: number;
+    openSupportRequests: number;
+    resolvedSupportRequests: number;
+    newsletterSubscribersCount: number;
+    recentSubscribers: Array<{ email: string; created_at: string }>;
+    activeCouponsCount: number;
+    totalCouponRedemptions: number;
+    totalDiscountGivenPaise: number | null;
+    couponPerformance: Array<{
+      code: string;
+      title: string | null;
+      discount_type: string;
+      discount_value: number;
+      used_count: number;
+      is_active: number;
+    }>;
+    publishedGalleryCount: number;
+  };
 }
 
 export interface UnifiedOrderRow {
@@ -245,6 +268,7 @@ export interface UnifiedOrderRow {
   status: string;
   payment_method: string;
   payment_status: string;
+  gateway_payment_id?: string | null;
   subtotal_paise: number;
   discount_paise: number;
   gst_paise: number;
@@ -268,10 +292,10 @@ export interface UnifiedOrderRow {
 export const DISH_IMAGE_PRESETS = [
   { label: 'Paneer Tikka', url: '/src/assets/images/dish_paneer_tikka_1795843356754.jpg' },
   { label: 'Dum Biryani', url: '/src/assets/images/dish_dum_biryani_plate_1796827592028.jpg' },
-  { label: 'Truffle Pasta', url: '/src/assets/images/dish_truffle_pasta_1795843356603.jpg' },
-  { label: 'Dim Sum', url: '/src/assets/images/dish_dim_sum_1795843356649.jpg' },
-  { label: 'Grilled Salmon', url: '/src/assets/images/dish_grilled_salmon_continental_1797187276511.jpg' },
-  { label: 'Molten Chocolate', url: '/src/assets/images/dish_chocolate_fondant_dessert_1797187277001.jpg' },
+  { label: 'Alfredo Pasta', url: '/src/assets/images/dish_pasta_alfredo_1795843357481.jpg' },
+  { label: 'Hakka & Dim Sum', url: '/src/assets/images/dish_hakka_noodles_manchurian_1797187275446.jpg' },
+  { label: 'Continental Grill', url: '/src/assets/images/experience_continental_grill_1797605095682.jpg' },
+  { label: 'Chocolate Lava', url: '/src/assets/images/dish_chocolate_lava_1795843358347.jpg' },
   { label: 'Saffron Elixir', url: '/src/assets/images/dish_saffron_mocktail_beverage_1797187276743.jpg' },
   { label: 'Private Dining', url: '/src/assets/images/elegance_private_dining_interior_1797187275642.jpg' },
 ];

@@ -58,6 +58,9 @@ export interface EleganceAuthedRequest extends AuthedRequest {
 function sanitizeMediaUrl(url: string | undefined | null): string | null {
   if (!url || !url.trim()) return null;
   const trimmed = url.trim();
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 350_000 ? trimmed : null;
+  }
   if (
     trimmed.startsWith('/src/assets/') ||
     trimmed.startsWith('/assets/') ||
@@ -336,7 +339,7 @@ export function registerEleganceAuthRoutes(app: Express): void {
       });
     })();
 
-    const { token } = createUserSession(userId, req, true);
+    const { token } = createUserSession(userId, req, true, false, res);
     logSecurityEvent({ userId, email: normalizedEmail, eventType: 'FIRST_OWNER_PROVISIONED', severity: 'INFO', req });
     res.status(201).json({
       token,
@@ -539,7 +542,7 @@ export function registerEleganceAuthRoutes(app: Express): void {
       phone: z.string().min(8).max(20).optional().or(z.literal('')),
       defaultAddress: z.string().max(260).optional().or(z.literal('')),
       preferredCuisine: z.string().max(50).optional(),
-      avatarUrl: z.string().max(500).optional().or(z.literal('')),
+      avatarUrl: z.string().max(350_000).optional().or(z.literal('')),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -568,11 +571,45 @@ export function registerEleganceAuthRoutes(app: Express): void {
         req.authUser!.id
       );
 
-      db.prepare(`UPDATE customers SET name = ?, phone = COALESCE(NULLIF(?, ''), phone) WHERE user_id = ?`).run(
-        parsed.data.fullName.trim(),
-        parsed.data.phone?.trim() || '',
-        req.authUser!.id
-      );
+      const existingCustomer = db
+        .prepare(`SELECT id FROM customers WHERE user_id = ?`)
+        .get(req.authUser!.id) as { id: string } | undefined;
+
+      if (existingCustomer) {
+        db.prepare(`UPDATE customers SET name = ?, phone = COALESCE(NULLIF(?, ''), phone) WHERE id = ?`).run(
+          parsed.data.fullName.trim(),
+          parsed.data.phone?.trim() || '',
+          existingCustomer.id
+        );
+      } else {
+        db.prepare(
+          `INSERT INTO customers (id, user_id, phone, name) VALUES (?, ?, ?, ?)`
+        ).run(
+          `cust_${crypto.randomBytes(6).toString('hex')}`,
+          req.authUser!.id,
+          parsed.data.phone?.trim() || req.authUser!.phone || null,
+          parsed.data.fullName.trim()
+        );
+      }
+
+      const cleanedAddr = parsed.data.defaultAddress?.trim();
+      if (cleanedAddr && cleanedAddr.length >= 4) {
+        const hasDefaultAddr = db
+          .prepare(`SELECT id FROM customer_addresses WHERE user_id = ? AND is_default = 1`)
+          .get(req.authUser!.id) as { id: string } | undefined;
+        if (!hasDefaultAddr) {
+          db.prepare(
+            `INSERT INTO customer_addresses (id, user_id, label, recipient_name, phone, address_line, city, is_default)
+             VALUES (?, ?, 'Home', ?, ?, ?, 'Mathura', 1)`
+          ).run(
+            `addr_${crypto.randomBytes(6).toString('hex')}`,
+            req.authUser!.id,
+            parsed.data.fullName.trim(),
+            parsed.data.phone?.trim() || req.authUser!.phone || '',
+            cleanedAddr
+          );
+        }
+      }
     })();
 
     res.json({ ok: true, user: buildUserProfileResponse(req.authUser!.id) });
@@ -697,7 +734,7 @@ export function registerEleganceAuthRoutes(app: Express): void {
       });
     })();
 
-    const { token } = createUserSession(userId, req, false);
+    const { token } = createUserSession(userId, req, false, false, res);
     res.json({
       ok: true,
       token,
@@ -817,7 +854,7 @@ export function registerEleganceAuthRoutes(app: Express): void {
     }
 
     db.prepare(`UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now') WHERE id = ?`).run(user.id);
-    const { token } = createUserSession(user.id, req, Boolean(user.mfa_enabled), Boolean(parsed.data.rememberMe));
+    const { token } = createUserSession(user.id, req, Boolean(user.mfa_enabled), Boolean(parsed.data.rememberMe), res);
     logSecurityEvent({ userId: user.id, email: user.email, eventType: 'ADMIN_LOGIN_SUCCESS', severity: 'INFO', req });
     writeEleganceAudit({
       actorUserId: user.id,

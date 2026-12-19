@@ -59,7 +59,7 @@ const SEATING_ZONES: SeatingZoneMeta[] = [
     shortLabel: 'Rooftop Terrace',
     subtitle: 'Open-air jasmine planters & glowing brass lanterns',
     atmosphere:
-      'Set beneath flickering amber lanterns and coastal twilight air overlooking Bandra Kurla Complex with artisanal coastal tasting pairings.',
+      'Set beneath flickering amber lanterns and evening breeze overlooking our Chaumuhan Mathura-Delhi Road courtyard with artisanal tasting pairings.',
     idealFor: '2 – 6 Guests · Open Sky Twilight',
     image: '/src/assets/images/reservation_rooftop_terrace_1797520043977.jpg',
   },
@@ -296,7 +296,7 @@ export function TableReservationPage({
                 <div className="space-y-2 border-t border-[#F6EFE4]/12 pt-4 text-xs text-[#F6EFE4]/78">
                   <div className="flex items-start gap-2.5">
                     <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E6B15C]" />
-                    <span>Level 2, Bandra Kurla Complex, Mumbai · Complimentary Valet</span>
+                    <span>7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, UP 281406 · Complimentary Parking</span>
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E6B15C]" />
@@ -304,7 +304,7 @@ export function TableReservationPage({
                   </div>
                   <div className="flex items-start gap-2.5">
                     <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E6B15C]" />
-                    <span>Concierge Direct · +91 22 6180 4400 for groups of 10+</span>
+                    <span>Concierge Direct · +91 96935 33817 for groups of 10+</span>
                   </div>
                 </div>
               </div>
@@ -671,7 +671,7 @@ export function TableReservationPage({
                         required
                         value={customerPhone}
                         onChange={(e) => setCustomerPhone(e.target.value)}
-                        placeholder="+91 98200 11223"
+                        placeholder="+91 96935 33817"
                         className="w-full rounded-2xl border border-[#2B1710]/16 bg-[#F6EFE4] px-4 py-2.5 text-sm text-[#2B1710] placeholder:text-[#2B1710]/40 focus:border-[#B4532A] focus:outline-none"
                       />
                     </div>

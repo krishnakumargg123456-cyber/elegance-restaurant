@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, CreditCard, Phone, Plus, Printer, Receipt, RotateCcw, ShoppingBag, UtensilsCrossed } from 'lucide-react';
+import { ArrowLeft, CreditCard, Phone, Plus, Printer, QrCode, Receipt, RotateCcw, ShoppingBag, UtensilsCrossed, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { SanjuLogo } from '../components/SanjuLogo';
 import { apiRequest } from '../lib/api';
+import { MERCHANT_INFO } from '../lib/merchantInfo';
 import {
   formatPaise,
   generateIdempotencyKey,
@@ -40,6 +41,7 @@ export function PosBillingPage({
 
   const [discountRupees, setDiscountRupees] = useState(0);
   const [printBill, setPrintBill] = useState<BillRecord | null>(null);
+  const [upiQrModal, setUpiQrModal] = useState<{ bill: BillRecord; duePaise: number } | null>(null);
   const [refundModal, setRefundModal] = useState<{ billId: string; paymentId: string; maxPaise: number } | null>(null);
   const [refundRupees, setRefundRupees] = useState(0);
   const [refundReason, setRefundReason] = useState('');
@@ -537,10 +539,11 @@ export function PosBillingPage({
                             </button>
                             <button
                               type="button"
-                              onClick={() => collectPayment(b, 'UPI')}
-                              className="px-4 py-2 rounded-full bg-[#B4532A] text-[#F6EFE4] font-bold text-xs cursor-pointer"
+                              onClick={() => setUpiQrModal({ bill: b, duePaise: due })}
+                              className="px-4 py-2 rounded-full bg-[#B4532A] text-[#F6EFE4] font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
                             >
-                              UPI
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>Show UPI QR</span>
                             </button>
                             <button
                               type="button"
@@ -645,6 +648,62 @@ export function PosBillingPage({
                 type="button"
                 onClick={() => setPrintBill(null)}
                 className="px-3 py-2 rounded-lg border border-black cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* POS Merchant UPI QR Modal */}
+      {upiQrModal && (
+        <div className="fixed inset-0 z-50 bg-[#2B1710]/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-[#FAF5ED] border border-[#E6B15C]/45 p-6 text-center space-y-4 text-[#2B1710] shadow-2xl">
+            <div className="flex items-center justify-between">
+              <div className="text-left">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#B4532A]">
+                  Counter UPI Collection
+                </p>
+                <h3 className="font-editorial text-lg font-bold">{MERCHANT_INFO.upiPayeeName}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setUpiQrModal(null)}
+                className="p-1.5 rounded-full border border-[#2B1710]/15 text-[#6B4E42] hover:text-[#2B1710] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <img
+              src={MERCHANT_INFO.upiQrImageUrl}
+              alt={`${MERCHANT_INFO.upiPayeeName} UPI QR`}
+              className="mx-auto w-56 rounded-2xl border border-[#2B1710]/15 bg-white p-1.5 shadow-sm object-cover"
+            />
+            <div className="space-y-1">
+              <div className="font-mono text-xl font-extrabold text-[#B4532A]">
+                {formatPaise(upiQrModal.duePaise)}
+              </div>
+              <div className="text-xs font-mono font-semibold text-[#2B1710]">
+                UPI ID: {MERCHANT_INFO.upiId}
+              </div>
+              <div className="text-[11px] text-[#6B4E42]">Invoice: {upiQrModal.bill.invoice_number}</div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  await collectPayment(upiQrModal.bill, 'UPI');
+                  setUpiQrModal(null);
+                }}
+                className="flex-1 py-2.5 rounded-full bg-emerald-700 text-[#F6EFE4] font-bold text-xs cursor-pointer"
+              >
+                Confirm UPI Received
+              </button>
+              <button
+                type="button"
+                onClick={() => setUpiQrModal(null)}
+                className="px-4 py-2.5 rounded-full bg-[#EFE5D5] text-xs font-semibold text-[#2B1710] cursor-pointer"
               >
                 Close
               </button>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -24,10 +24,11 @@ import { EleganceFooter } from '../components/elegance/EleganceFooter';
 import { EleganceHeader } from '../components/elegance/EleganceHeader';
 import { DietarySquare } from '../components/elegance/EleganceHomeSections';
 import { apiRequest } from '../lib/api';
+import { usePublicStorefrontSync, useWebsiteSettings } from '../lib/useWebsiteSettings';
 import { type EleganceDish, type EleganceOffer, formatInr } from '../types/elegance';
 import type { UserProfile } from '../types/sanju';
 
-const CUISINES = [
+const BASE_CUISINES = [
   'All',
   'Indian',
   'Chinese',
@@ -36,17 +37,17 @@ const CUISINES = [
   'Mexican',
   'Desserts',
   'Beverages',
-] as const;
+];
 
 type SortMode = 'recommended' | 'price_asc' | 'price_desc' | 'fastest';
 
 const FREE_DELIVERY_THRESHOLD_PAISE = 79900;
 
 const DELIVERY_ZONES = [
-  { id: 'bkc', label: 'BKC & Bandra East', eta: '~25 mins' },
-  { id: 'bandra_w', label: 'Bandra West & Khar', eta: '~30 mins' },
-  { id: 'worli', label: 'Worli & Lower Parel', eta: '~35 mins' },
-  { id: 'sobo', label: 'South Mumbai & Colaba', eta: '~45 mins' },
+  { id: 'nh19', label: 'Chaumuhan & NH-19 Corridor', eta: '~20 mins' },
+  { id: 'vrindavan', label: 'Vrindavan & Chhatikara', eta: '~30 mins' },
+  { id: 'mathura_city', label: 'Mathura City & Krishna Nagar', eta: '~35 mins' },
+  { id: 'highway', label: 'Mathura-Delhi Highway & Refineries', eta: '~40 mins' },
 ] as const;
 
 const TAKEAWAY_SLOTS = [
@@ -68,7 +69,7 @@ const PACKAGING_STANDARDS = [
   },
   {
     icon: ShieldCheck,
-    title: 'Direct BKC Kitchen Dispatch',
+    title: 'Direct NH-19 Kitchen Dispatch',
     copy: 'Handled exclusively by our trained in-house riders—never stacked across multiple restaurant pickups.',
   },
 ];
@@ -81,6 +82,8 @@ export function OrderOnlinePage({
   onNavigate: (path: string) => void;
 }) {
   const prefersReduced = useReducedMotion();
+  const settings = useWebsiteSettings();
+  const freeDeliveryThresholdPaise = settings.freeDeliveryAbovePaise || FREE_DELIVERY_THRESHOLD_PAISE;
   const {
     items,
     addDish,
@@ -105,18 +108,33 @@ export function OrderOnlinePage({
   const [selectedVariants, setSelectedVariants] = useState<Record<string, string>>({});
   const [addedFlash, setAddedFlash] = useState<string | null>(null);
 
-  useEffect(() => {
-    setLoading(true);
+  const fetchOrderMenu = useCallback((silent = false) => {
+    if (!silent) setLoading(true);
     apiRequest<{ items: EleganceDish[]; offers?: EleganceOffer[] }>('/api/menu')
       .then((menuRes) => {
         setDishes(menuRes.items || []);
         setOffers(menuRes.offers || []);
       })
       .catch(() => {
-        setDishes([]);
+        if (!silent) setDishes([]);
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }, []);
+
+  useEffect(() => {
+    fetchOrderMenu(false);
+  }, [fetchOrderMenu]);
+
+  usePublicStorefrontSync(['menu.updated', 'offers.updated'], () => fetchOrderMenu(true));
+
+  const cuisineList = useMemo(() => {
+    const extra = Array.from(
+      new Set(dishes.map((d) => d.cuisine?.trim()).filter((c): c is string => Boolean(c)))
+    ).filter((c) => !BASE_CUISINES.some((b) => b.toLowerCase() === c.toLowerCase()));
+    return [...BASE_CUISINES, ...extra];
+  }, [dishes]);
 
   const activeZone =
     DELIVERY_ZONES.find((z) => z.id === deliveryZoneId) || DELIVERY_ZONES[0];
@@ -198,10 +216,10 @@ export function OrderOnlinePage({
     window.setTimeout(() => setAddedFlash((cur) => (cur === dish.id ? null : cur)), 1000);
   }
 
-  const remainingForFreeDelivery = Math.max(0, FREE_DELIVERY_THRESHOLD_PAISE - subtotalPaise);
+  const remainingForFreeDelivery = Math.max(0, freeDeliveryThresholdPaise - subtotalPaise);
   const deliveryProgressPct = Math.min(
     100,
-    Math.round((subtotalPaise / FREE_DELIVERY_THRESHOLD_PAISE) * 100)
+    Math.round((subtotalPaise / freeDeliveryThresholdPaise) * 100)
   );
 
   return (
@@ -221,7 +239,7 @@ export function OrderOnlinePage({
               <div className="max-w-2xl space-y-3">
                 <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.24em] text-[#E6B15C]">
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Direct From Our Kitchen · Bandra Kurla Complex</span>
+                  <span>Direct From Our Kitchen · NH-19, Chaumuhan, Mathura</span>
                 </p>
                 <h1 className="font-luxury text-4xl leading-[1.08] sm:text-5xl text-[#F6EFE4] text-balance">
                   Order Online with{' '}
@@ -259,14 +277,14 @@ export function OrderOnlinePage({
                 {
                   id: 'DELIVERY' as const,
                   title: 'Home Delivery',
-                  detail: 'Insulated copper-foil boxes · Free above ₹799',
+                  detail: `Insulated copper-foil boxes · Free above ${formatInr(freeDeliveryThresholdPaise)}`,
                   eta: activeZone.eta,
                   icon: Truck,
                 },
                 {
                   id: 'TAKEAWAY' as const,
                   title: 'Express Takeaway',
-                  detail: 'Skip queues · Collect warm at Level 2 pass',
+                  detail: 'Skip queues · Collect warm at NH-19 highway pass',
                   eta: '~20 mins',
                   icon: Store,
                 },
@@ -393,7 +411,7 @@ export function OrderOnlinePage({
                     <strong className="font-mono text-[#B4532A] tabular-nums">
                       {formatInr(remainingForFreeDelivery)}
                     </strong>{' '}
-                    more for complimentary Mumbai delivery.
+                    more for complimentary Mathura delivery.
                   </span>
                 )}
               </div>
@@ -576,7 +594,7 @@ export function OrderOnlinePage({
           </div>
 
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {CUISINES.map((c) => {
+            {cuisineList.map((c) => {
               const count = cuisineCounts[c] || 0;
               const active = cuisine === c;
               return (

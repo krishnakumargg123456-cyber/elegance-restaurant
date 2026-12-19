@@ -91,9 +91,11 @@ export function OnlineSupportPage({
     setSuccessMsg('');
     setErrorMsg('');
     try {
-      const res = await apiRequest<{ message: string; request?: TicketRow }>('/api/public/support', {
+      const res = await apiRequest<{ message?: string; request?: TicketRow }>('/api/public/support', {
         method: 'POST',
         body: {
+          customerName: name.trim(),
+          customerPhone: phone.trim(),
           name: name.trim(),
           phone: phone.trim(),
           email: email.trim() || undefined,
@@ -103,7 +105,10 @@ export function OnlineSupportPage({
           message: message.trim(),
         },
       });
-      setSuccessMsg(res.message);
+      setSuccessMsg(
+        res.message ||
+          'Thank you. Our duty concierge has received your inquiry and will respond shortly.',
+      );
       setSubject('');
       setMessage('');
       setOrderNumber('');
@@ -224,7 +229,7 @@ export function OnlineSupportPage({
                     required
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98200 11223"
+                    placeholder="+91 96935 33817"
                     className="w-full rounded-2xl border border-[#2B1710]/16 bg-[#F6EFE4] px-4 py-3 text-sm text-[#2B1710] focus:border-[#B4532A] focus:outline-none"
                   />
                 </div>
@@ -375,15 +380,24 @@ export function OnlineSupportPage({
                 <div className="space-y-2.5 border-t border-white/12 pt-5 text-xs text-[#F6EFE4]/80">
                   <div className="inline-flex items-center gap-2 font-semibold text-[#E6B15C]">
                     <Phone className="h-3.5 w-3.5" />
-                    <span>Direct Concierge: +91 22 4000 1122</span>
+                    <a href="tel:+919693533817" className="hover:underline">
+                      Direct Concierge: +91 96935 33817
+                    </a>
+                  </div>
+                  <div className="text-[11px] text-[#F6EFE4]/75">
+                    Email:{' '}
+                    <a href="mailto:kumark04906@gmail.com" className="text-[#E6B15C] hover:underline">
+                      kumark04906@gmail.com
+                    </a>{' '}
+                    · Website Created by Krishna Kumar
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="h-3.5 w-3.5 text-[#E6B15C]/80 shrink-0" />
                     <span>Daily Floor Desk: 12:00 PM – 12:00 AM IST</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <MapPin className="h-3.5 w-3.5 text-[#E6B15C]/80 shrink-0" />
-                    <span>Level 2, Bandra Kurla Complex, Mumbai</span>
+                  <div className="flex items-start gap-2">
+                    <MapPin className="h-3.5 w-3.5 text-[#E6B15C]/80 shrink-0 mt-0.5" />
+                    <span>7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406</span>
                   </div>
                 </div>
               </div>

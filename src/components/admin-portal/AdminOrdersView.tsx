@@ -213,6 +213,19 @@ export function AdminOrdersView({
     }
   }
 
+  async function verifyUpiPayment(orderId: string) {
+    try {
+      await apiRequest(`/api/admin/restaurant/orders/${orderId}/verify-payment`, {
+        method: 'POST',
+      });
+      onNotify('success', 'UPI QR payment verified & order sent to kitchen.');
+      loadOrders();
+      onAfterMutation();
+    } catch (err) {
+      onNotify('error', err instanceof Error ? err.message : 'Unable to verify payment.');
+    }
+  }
+
   async function togglePriority(order: UnifiedOrderRow) {
     try {
       await apiRequest(`/api/admin/restaurant/orders/${order.id}/priority`, {
@@ -598,6 +611,16 @@ export function AdminOrdersView({
                               {o.order_type.replace(/_/g, ' ')} ·{' '}
                               {o.table_code ? `Table ${o.table_code}` : o.order_source.replace(/_/g, ' ')}
                             </p>
+                            {o.payment_status === 'PENDING' &&
+                              ['UPI', 'CARD', 'NET_BANKING', 'WALLET', 'RAZORPAY'].includes(
+                                String(o.payment_method || '').toUpperCase()
+                              ) && (
+                                <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-100 border border-amber-300 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
+                                  {o.gateway_payment_id?.startsWith('UTR:')
+                                    ? `Verify QR · ${o.gateway_payment_id}`
+                                    : 'Awaiting Online Payment'}
+                                </p>
+                              )}
                           </div>
 
                           <div className="text-[11px] text-[#242424] flex items-center justify-between pt-1 border-t border-[#E7E0D3]/60">
@@ -785,6 +808,24 @@ export function AdminOrdersView({
 
               {/* Quick Controls Row */}
               <div className="flex flex-wrap gap-2">
+                {selectedOrder.originTable === 'online_orders' &&
+                  selectedOrder.payment_status !== 'VERIFIED' &&
+                  !['COD', 'PAY_AT_RESTAURANT', 'CASH'].includes(selectedOrder.payment_method) &&
+                  selectedOrder.status !== 'CANCELLED' && (
+                    <button
+                      type="button"
+                      onClick={() => verifyUpiPayment(selectedOrder.id)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 cursor-pointer"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>
+                        Verify QR Payment
+                        {selectedOrder.gateway_payment_id
+                          ? ` (${selectedOrder.gateway_payment_id})`
+                          : ''}
+                      </span>
+                    </button>
+                  )}
                 <button
                   type="button"
                   onClick={() => togglePriority(selectedOrder)}

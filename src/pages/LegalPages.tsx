@@ -83,10 +83,12 @@ export function LegalPages({
             </p>
           </section>
           <section className="space-y-2 border-t border-[#2B1710]/10 pt-5">
-            <h2 className="text-base font-extrabold text-[#2B1710]">4. Grievance Officer</h2>
+            <h2 className="text-base font-extrabold text-[#2B1710]">4. Grievance Officer &amp; Contact</h2>
             <p>
-              For data access, correction, or erasure requests under the Digital Personal Data Protection Act 2023,
-              contact: <span className="font-semibold text-[#B4532A]">grievance@sanju-hospitality.example</span>.
+              For data access, correction, or support inquiries under the Digital Personal Data Protection Act 2023,
+              contact: <span className="font-semibold text-[#B4532A]">kumark04906@gmail.com</span> · Phone:{' '}
+              <span className="font-semibold text-[#B4532A]">+91 96935 33817</span>. Website Created by{' '}
+              <strong className="text-[#2B1710]">Krishna Kumar</strong>.
             </p>
           </section>
         </motion.div>

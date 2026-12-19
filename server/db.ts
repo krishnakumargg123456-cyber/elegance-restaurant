@@ -814,7 +814,7 @@ export function initDatabase(): void {
       phone TEXT NOT NULL,
       address_line TEXT NOT NULL,
       landmark TEXT,
-      city TEXT NOT NULL DEFAULT 'Mumbai',
+      city TEXT NOT NULL DEFAULT 'Mathura',
       postal_code TEXT,
       is_default INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -840,10 +840,10 @@ export function initDatabase(): void {
       restaurant_id TEXT UNIQUE NOT NULL REFERENCES restaurants(id) ON DELETE CASCADE,
       restaurant_name TEXT NOT NULL DEFAULT 'ÉLÉGANCE RESTAURANT',
       tagline TEXT NOT NULL DEFAULT 'Where Every Flavour Tells a Story.',
-      address TEXT NOT NULL DEFAULT 'Level 2, Bandra Kurla Complex, Mumbai 400051',
-      phone TEXT NOT NULL DEFAULT '+91 22 4000 1122',
-      email TEXT NOT NULL DEFAULT 'concierge@elegancerestaurant.in',
-      whatsapp TEXT NOT NULL DEFAULT '+919820011223',
+      address TEXT NOT NULL DEFAULT '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406',
+      phone TEXT NOT NULL DEFAULT '+91 96935 33817',
+      email TEXT NOT NULL DEFAULT 'kumark04906@gmail.com',
+      whatsapp TEXT NOT NULL DEFAULT '+919693533817',
       opening_hours_json TEXT NOT NULL DEFAULT '{"monThu":"12:00 PM - 11:00 PM","friSun":"12:00 PM - 12:00 AM"}',
       delivery_fee_paise INTEGER NOT NULL DEFAULT 4900,
       free_delivery_above_paise INTEGER NOT NULL DEFAULT 79900,
@@ -1406,7 +1406,7 @@ function seedPlatformDefaults(): void {
   // 3. Seed one verified Pilot Restaurant (Royal Bites Restaurant) for instant QR menu testing
   const existingPilot = db.prepare(`SELECT id FROM restaurants WHERE slug = ?`).get('royal-bites') as { id: string } | undefined;
   if (existingPilot) {
-    db.prepare(`UPDATE restaurants SET city = COALESCE(city, 'Mumbai'), state = COALESCE(state, 'Maharashtra'), phone = COALESCE(phone, '+912240001122'), email = COALESCE(email, 'concierge@royalbites.in'), postal_code = COALESCE(postal_code, '400051') WHERE id = 'rest_royal_bites'`).run();
+    db.prepare(`UPDATE restaurants SET city = CASE WHEN city IS NULL OR city = 'Mumbai' THEN 'Mathura' ELSE city END, state = CASE WHEN state IS NULL OR state = 'Maharashtra' THEN 'Uttar Pradesh' ELSE state END, phone = CASE WHEN phone IS NULL OR phone = '+912240001122' THEN '+919693533817' ELSE phone END, email = CASE WHEN email IS NULL OR email = 'concierge@royalbites.in' THEN 'kumark04906@gmail.com' ELSE email END, postal_code = CASE WHEN postal_code IS NULL OR postal_code = '400051' THEN '281406' ELSE postal_code END WHERE id = 'rest_royal_bites'`).run();
     db.prepare(`UPDATE restaurants SET cover_url = '/src/assets/images/sanju_warm_hospitality_dining_1797089002551.jpg' WHERE cover_url = '/src/assets/images/sanju_hero_dining_1795843356560.jpg'`).run();
     const pilotSet = db
       .prepare(`SELECT id, guest_wifi_password_enc FROM restaurant_settings WHERE id = 'set_rb_1'`)
@@ -1457,7 +1457,7 @@ function seedPlatformDefaults(): void {
       '27AABCR1234F1Z5',
       '11524001000482',
       'Royal Bites Hospitality Pvt. Ltd.',
-      'Level 2, Bandra Kurla Complex, Mumbai 400051',
+      '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406',
       '27'
     );
 
@@ -1492,7 +1492,7 @@ function seedPlatformDefaults(): void {
     db.prepare(`
       INSERT INTO branches (id, restaurant_id, name, address, phone, is_primary)
       VALUES (?, ?, ?, ?, ?, 1)
-    `).run(branchId, restId, 'BKC Flagship', 'Level 2, Bandra Kurla Complex, Mumbai', '+912240001122');
+    `).run(branchId, restId, 'NH-19 Mathura Flagship', '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406', '+919693533817');
 
     db.prepare(`INSERT INTO floors (id, restaurant_id, branch_id, name, sort_order) VALUES (?, ?, ?, ?, ?)`).run(
       floorMainId,
@@ -1738,14 +1738,37 @@ function seedEleganceCatalog(): void {
       restId,
       'ÉLÉGANCE RESTAURANT',
       'Where Every Flavour Tells a Story.',
-      'Level 2, Bandra Kurla Complex, Mumbai 400051',
-      '+91 22 4000 1122',
-      'concierge@elegancerestaurant.in',
-      '+919820011223',
+      '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406',
+      '+91 96935 33817',
+      'kumark04906@gmail.com',
+      '+919693533817',
       JSON.stringify({ monThu: '12:00 PM - 11:00 PM', friSun: '12:00 PM - 12:00 AM' }),
       'Where Every Flavour Tells a Story.',
       'Discover an extraordinary dining experience with handcrafted dishes, exceptional ingredients and flavours from around the world.'
     );
+
+    db.prepare(`
+      UPDATE website_settings
+      SET address = CASE WHEN address = 'Level 2, Bandra Kurla Complex, Mumbai 400051' THEN '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406' ELSE address END,
+          phone = CASE WHEN phone = '+91 22 4000 1122' THEN '+91 96935 33817' ELSE phone END,
+          email = CASE WHEN email = 'concierge@elegancerestaurant.in' THEN 'kumark04906@gmail.com' ELSE email END,
+          whatsapp = CASE WHEN whatsapp = '+919820011223' THEN '+919693533817' ELSE whatsapp END
+      WHERE restaurant_id = ?
+    `).run(restId);
+
+    db.prepare(`
+      UPDATE restaurant_legal_details
+      SET address = '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406',
+          state_code = '09'
+      WHERE restaurant_id = ? AND address = 'Level 2, Bandra Kurla Complex, Mumbai 400051'
+    `).run(restId);
+
+    db.prepare(`
+      UPDATE branches
+      SET name = 'NH-19 Mathura Flagship',
+          address = '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406'
+      WHERE restaurant_id = ? AND address LIKE '%Bandra Kurla Complex%'
+    `).run(restId);
 
     const eleganceCats = [
       { id: 'cat_el_indian', name: 'Indian Cuisine', hi: 'भारतीय व्यंजन', mr: 'भारतीय पदार्थ', sort: 10 },
@@ -2181,6 +2204,23 @@ function seedEleganceCatalog(): void {
         ingredients: ['Toasted Stone-Pot Rice', 'Marinated Bulgogi Beef', 'Smoky Gochujang', 'Seasoned Namul', 'Farm Egg Yolk'],
         addons: [{ name: 'Extra Smoky Gochujang', pricePaise: 4000 }],
         variants: ['Single Stone Bowl', 'Chef Feast Portion'],
+      },
+      {
+        id: 'seoul-chicken',
+        catId: 'cat_el_chinese',
+        cuisine: 'Chinese',
+        name: 'The Crunch Bucket',
+        desc: 'Double-fried crispy glaze tossed over skillet flames.',
+        price: 79000,
+        img: 'https://images.higgs.ai/?default=1&output=webp&url=https%3A%2F%2Fd8j0ntlcm91z4.cloudfront.net%2Fuser_38xzZboKViGWJOttwIXH07lWA1P%2Fhf_20261212_184544_ef140212-c090-4256-a78a-b814a7214469.png&w=1920&q=85',
+        veg: 0,
+        popular: 1,
+        chefSpecial: 1,
+        prep: 18,
+        allergens: ['Gluten', 'Soy', 'Sesame'],
+        ingredients: ['Double-Dredged Boneless Thighs (8 Pieces)', 'Aged Soy Garlic Reduction', 'Gochujang Yangnyeom Glaze', 'Toasted Sesame'],
+        addons: [{ name: 'Extra Yangnyeom Dip', pricePaise: 5000 }],
+        variants: ['Soy garlic', 'Yangnyeom', 'Honey butter'],
       },
     ];
 

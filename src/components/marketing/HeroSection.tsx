@@ -17,6 +17,9 @@ import {
 } from 'lucide-react';
 import { FoodImage } from '../FoodImage';
 import { useCart } from '../CartContext';
+import { needsCustomerAuthOrProfile, useAuthSession } from '../../lib/authContext';
+import { useWebsiteSettings } from '../../lib/useWebsiteSettings';
+import type { EleganceDish } from '../../types/elegance';
 import heroBackdropImg from '../../assets/images/elegance_hero_backdrop_1797425178956.jpg';
 
 interface HeroDropDish {
@@ -100,14 +103,29 @@ const EMBER_SPARKS = [
 ];
 
 export function HeroSection({
+  dishes = [],
   onExploreMenu,
   onReserveTable,
+  onInspectDish,
 }: {
+  dishes?: EleganceDish[];
   onExploreMenu: () => void;
   onReserveTable: () => void;
+  onInspectDish?: (dishId: string) => void;
 }) {
   const prefersReduced = Boolean(useReducedMotion());
   const { addRawEntry } = useCart();
+  const authUser = useAuthSession();
+  const settings = useWebsiteSettings();
+  const isCustomHeadline =
+    settings.heroHeadline &&
+    settings.heroHeadline.trim() !== 'Where Every Flavour Tells a Story.';
+  const heroSubtext =
+    settings.heroSubtext &&
+    settings.heroSubtext.trim() !==
+      'Discover an extraordinary dining experience with handcrafted dishes, exceptional ingredients and flavours from around the world.'
+      ? settings.heroSubtext
+      : 'Stone-ground whole spices, blazing clay tandoors, and live crafted bowls prepared fresh for your table or doorstep.';
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -335,8 +353,29 @@ export function HeroSection({
     [goTo]
   );
 
+  const getResolvedHeroDish = (idx: number) => {
+    const base = HERO_DROP_DISHES[idx];
+    const live = dishes.find((d) => d.id === base.id);
+    if (!live) return base;
+    return {
+      ...base,
+      name: live.name || base.name,
+      description: live.description || base.description,
+      priceInr: Math.round((live.pricePaise || base.priceInr * 100) / 100),
+    };
+  };
+
   function handleAddToBag(idx: number) {
-    const dish = HERO_DROP_DISHES[idx];
+    const dish = getResolvedHeroDish(idx);
+    if (needsCustomerAuthOrProfile(authUser)) {
+      if (onInspectDish) {
+        onInspectDish(dish.id);
+      } else {
+        onExploreMenu();
+      }
+      return;
+    }
+
     const quantity = dish.hasStepper ? qty : 1;
     const chosenVariant = dish.glazes ? glaze : dish.sizeNote || null;
 
@@ -363,7 +402,7 @@ export function HeroSection({
     timersRef.current.push(t);
   }
 
-  const activeDish = HERO_DROP_DISHES[activeIdx];
+  const activeDish = getResolvedHeroDish(activeIdx);
   const activeShown = Boolean(shownMap[activeIdx]) || prefersReduced;
   const activeAdded = addedIdx === activeIdx;
 
@@ -408,7 +447,7 @@ export function HeroSection({
             transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
             className="text-xs font-semibold uppercase tracking-[0.26em] text-[#E6B15C]"
           >
-            ÉLÉGANCE · Whole-Spice Kitchen · Mumbai
+            ÉLÉGANCE · Whole-Spice Kitchen · Mathura
           </motion.p>
 
           <motion.h1
@@ -417,9 +456,15 @@ export function HeroSection({
             transition={{ duration: 0.65, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
             className="font-luxury text-4xl font-semibold leading-[1.06] text-[#F6EFE4] text-balance sm:text-5xl xl:text-[62px]"
           >
-            Where Every{' '}
-            <span className="italic font-normal text-[#E6B15C]">Flavour</span>{' '}
-            Tells a Story.
+            {isCustomHeadline ? (
+              settings.heroHeadline
+            ) : (
+              <>
+                Where Every{' '}
+                <span className="italic font-normal text-[#E6B15C]">Flavour</span>{' '}
+                Tells a Story.
+              </>
+            )}
           </motion.h1>
 
           <motion.p
@@ -428,7 +473,7 @@ export function HeroSection({
             transition={{ duration: 0.65, delay: 0.16, ease: [0.16, 1, 0.3, 1] }}
             className="max-w-lg text-base leading-relaxed text-[#F6EFE4]/84 sm:text-lg"
           >
-            Stone-ground whole spices, blazing clay tandoors, and live crafted bowls prepared fresh for your table or doorstep.
+            {heroSubtext}
           </motion.p>
 
           <motion.div
@@ -636,6 +681,12 @@ export function HeroSection({
               <h2 className="font-luxury text-2xl font-semibold text-[#F6EFE4] sm:text-3xl">
                 <a
                   href={`/menu/item/${activeDish.id}`}
+                  onClick={(e) => {
+                    if (onInspectDish) {
+                      e.preventDefault();
+                      onInspectDish(activeDish.id);
+                    }
+                  }}
                   className="transition-colors hover:text-[#E6B15C]"
                 >
                   {activeDish.name}
@@ -719,6 +770,12 @@ export function HeroSection({
 
                 <a
                   href={`/menu/item/${activeDish.id}`}
+                  onClick={(e) => {
+                    if (onInspectDish) {
+                      e.preventDefault();
+                      onInspectDish(activeDish.id);
+                    }
+                  }}
                   className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#F6EFE4]/25 px-3.5 text-xs font-semibold text-[#F6EFE4]/88 transition-colors hover:border-[#E6B15C] hover:text-[#E6B15C] whitespace-nowrap"
                 >
                   <span>Origin &amp; Story</span>

@@ -305,7 +305,7 @@ export function ExperiencePage({
                 className="lg:col-span-6 flex flex-col justify-center space-y-6"
               >
                 <p className="text-xs font-semibold uppercase tracking-[0.26em] text-[#E6B15C]">
-                  Dining Experience · Bandra Kurla Complex
+                  Dining Experience · NH-19, Chaumuhan, Mathura
                 </p>
                 <h1 className="font-luxury text-4xl leading-[1.08] text-[#F6EFE4] text-balance sm:text-5xl xl:text-[56px]">
                   Our Restaurant,{' '}
@@ -357,7 +357,7 @@ export function ExperiencePage({
                       The Evening Brass Salon &amp; Open Hearth
                     </span>
                     <span className="text-[11px] tracking-wide text-[#F6EFE4]/75">
-                      Level 2 · BKC Promenade
+                      NH-19 · Mathura-Delhi Road
                     </span>
                   </div>
                 </div>
@@ -993,14 +993,14 @@ const FAQ_ITEMS: FaqEntry[] = [
   {
     category: 'Delivery',
     q: 'Can I order directly online for doorstep delivery or restaurant takeaway?',
-    a: 'Yes. Visit Order Online or add dishes from the Menu to your bag. Orders over ₹799 qualify for complimentary temperature-controlled delivery across Bandra Kurla Complex and neighboring Mumbai districts.',
+    a: 'Yes. Visit Order Online or add dishes from the Menu to your bag. Orders over ₹799 qualify for complimentary temperature-controlled delivery across Chaumuhan, Mathura NH-19, and nearby areas.',
     actionLabel: 'Order Online',
     actionPath: '/order-online',
   },
   {
     category: 'Visit & Valet',
     q: 'Is valet parking available at the restaurant?',
-    a: 'Complimentary evening valet parking is available every day from 12:00 PM until midnight right at the Level 2 Courtyard entrance opposite Jio World Plaza promenade.',
+    a: 'Complimentary evening valet parking is available every day from 12:00 PM until midnight right at our 7km Stone, NH-19 Mathura-Delhi Road courtyard entrance.',
   },
   {
     category: 'Reservations',
@@ -1068,7 +1068,7 @@ export function FaqPage({
           <div className="mx-auto max-w-4xl px-5 sm:px-8 text-center space-y-5">
             <p className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.24em] text-[#E6B15C]">
               <HelpCircle className="h-3.5 w-3.5" />
-              <span>Hospitality Guide · Bandra Kurla Complex</span>
+              <span>Hospitality Guide · Mathura, Uttar Pradesh</span>
             </p>
             <h1 className="font-luxury text-4xl text-[#F6EFE4] text-balance sm:text-5xl">
               Frequently Asked Questions

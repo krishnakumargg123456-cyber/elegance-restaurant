@@ -1,19 +1,25 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Award,
+  BadgeCheck,
   Bell,
   CalendarDays,
+  Camera,
   Check,
   Clock,
   Copy,
   Heart,
+  Link2,
   MapPin,
   MessageSquare,
+  Phone,
   Plus,
   RotateCcw,
   ShoppingBag,
+  Sparkles,
   Star,
   Trash2,
+  Upload,
   User,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -27,6 +33,11 @@ import {
   type DashboardNavItem,
 } from '../../components/dashboards/EleganceDashboardShell';
 import { apiRequest } from '../../lib/api';
+import {
+  AVATAR_PRESETS,
+  isPresetAvatarUrl,
+  resizeImageFileToAvatarDataUrl,
+} from '../../lib/avatarUpload';
 import { formatPaise, type UserProfile } from '../../types/sanju';
 
 interface CustomerOverviewResponse {
@@ -91,7 +102,7 @@ export function EleganceCustomerDashboard({
     recipientName: user?.full_name || '',
     phone: user?.phone || '',
     addressLine: '',
-    city: 'Mumbai',
+    city: 'Mathura',
   });
   const [reviewForm, setReviewForm] = useState({ dishName: '', rating: 5, comment: '' });
   const [reqForm, setReqForm] = useState({
@@ -101,6 +112,21 @@ export function EleganceCustomerDashboard({
     orderNumber: '',
   });
   const [copiedCoupon, setCopiedCoupon] = useState<string | null>(null);
+  const [profName, setProfName] = useState(user?.full_name || '');
+  const [profPhone, setProfPhone] = useState(user?.phone || '');
+  const [profCuisine, setProfCuisine] = useState(user?.preferredCuisine || 'Indian');
+  const [profAddress, setProfAddress] = useState(user?.defaultAddress || '');
+  const [profAvatar, setProfAvatar] = useState(
+    user?.avatarUrl || AVATAR_PRESETS[0].url
+  );
+  const [customAvatarUrl, setCustomAvatarUrl] = useState<string | null>(() =>
+    user?.avatarUrl && !isPresetAvatarUrl(user.avatarUrl) ? user.avatarUrl : null
+  );
+  const [showPhotoUrlInput, setShowPhotoUrlInput] = useState(false);
+  const [photoUrlDraft, setPhotoUrlDraft] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const profFileRef = useRef<HTMLInputElement | null>(null);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const loadData = useCallback(() => {
     if (!user) return;
@@ -122,6 +148,15 @@ export function EleganceCustomerDashboard({
         recipientName: p.recipientName || user.full_name,
         phone: p.phone || user.phone || '',
       }));
+      setProfName(user.full_name || '');
+      setProfPhone(user.phone || '');
+      setProfCuisine(user.preferredCuisine || 'Indian');
+      setProfAddress(user.defaultAddress || '');
+      const nextAv = user.avatarUrl || AVATAR_PRESETS[0].url;
+      setProfAvatar(nextAv);
+      if (user.avatarUrl && !isPresetAvatarUrl(user.avatarUrl)) {
+        setCustomAvatarUrl(user.avatarUrl);
+      }
     }
   }, [user]);
 
@@ -332,6 +367,67 @@ export function EleganceCustomerDashboard({
       loadData();
     } catch (err) {
       setToast({ type: 'error', text: err instanceof Error ? err.message : 'Unable to submit request.' });
+    }
+  }
+
+  async function handleDashAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await resizeImageFileToAvatarDataUrl(file);
+      setCustomAvatarUrl(dataUrl);
+      setProfAvatar(dataUrl);
+      setToast({ type: 'info', text: 'Photo ready — click Save Profile Changes to apply.' });
+    } catch (err) {
+      setToast({ type: 'error', text: err instanceof Error ? err.message : 'Unable to load image.' });
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
+  function applyDashPhotoUrl() {
+    const trimmed = photoUrlDraft.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\/.+/i.test(trimmed) && !trimmed.startsWith('/')) {
+      setToast({ type: 'error', text: 'Enter a valid image URL starting with https:// or http://' });
+      return;
+    }
+    setCustomAvatarUrl(trimmed);
+    setProfAvatar(trimmed);
+    setPhotoUrlDraft('');
+    setShowPhotoUrlInput(false);
+    setToast({ type: 'info', text: 'Custom photo URL selected — save changes to persist.' });
+  }
+
+  async function saveProfilePreferences(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingProfile(true);
+    try {
+      const res = await apiRequest<{ ok: boolean; user: UserProfile }>(
+        '/api/elegance/auth/profile-setup',
+        {
+          method: 'PATCH',
+          body: {
+            fullName: profName.trim(),
+            phone: profPhone.trim(),
+            defaultAddress: profAddress.trim(),
+            preferredCuisine: profCuisine,
+            avatarUrl: profAvatar,
+          },
+        }
+      );
+      onUserChange(res.user);
+      setToast({ type: 'success', text: 'Your ÉLÉGANCE dining profile has been updated.' });
+      loadData();
+    } catch (err) {
+      setToast({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to update your profile.',
+      });
+    } finally {
+      setSavingProfile(false);
     }
   }
 
@@ -1037,48 +1133,304 @@ export function EleganceCustomerDashboard({
             </div>
           )}
 
-          {tab === 'profile' && (
-            <div className="rounded-2xl border border-[#242424]/10 bg-white p-6 space-y-4 max-w-xl">
-              <h3 className="font-luxury text-xl text-[#111111]">Account &amp; Dining Profile</h3>
-              <div className="text-xs space-y-1.5 text-[#242424]">
-                <p>
-                  <strong>Name:</strong> {user.full_name}
-                </p>
-                <p>
-                  <strong>Email:</strong> {user.email || '—'} ({user.emailVerified ? 'Verified' : 'Pending Verification'})
-                </p>
-                <p>
-                  <strong>Phone:</strong> {user.phone || '—'}
-                </p>
-                <p>
-                  <strong>Preferred Cuisine:</strong> {user.preferredCuisine || 'Indian'}
-                </p>
-                {user.defaultAddress && (
-                  <p>
-                    <strong>Default Address:</strong> {user.defaultAddress}
-                  </p>
-                )}
-              </div>
-              <div className="flex flex-wrap gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('/profile-setup')}
-                  className="rounded-xl bg-[#111111] px-4 py-2.5 text-xs font-medium text-[#F8F5EF] cursor-pointer"
+          {tab === 'profile' && (() => {
+            const customAvEntry = customAvatarUrl
+              ? [
+                  {
+                    label: customAvatarUrl.startsWith('data:') ? 'Your Photo' : 'Custom / Google',
+                    url: customAvatarUrl,
+                  },
+                ]
+              : [];
+            const allAvatars = [...customAvEntry, ...AVATAR_PRESETS];
+            const cuisines = [
+              'Indian',
+              'Italian',
+              'Chinese',
+              'Continental',
+              'Mexican',
+              'Desserts',
+              'Beverages',
+            ];
+
+            return (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                {/* Left Member Identity Card */}
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="relative overflow-hidden rounded-3xl border border-[#E6B15C]/40 bg-gradient-to-br from-[#2B1710] via-[#1E100B] to-[#120906] p-6 text-[#F6EFE4] shadow-xl">
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full bg-[#E6B15C]/15 blur-2xl"
+                    />
+                    <div className="relative flex items-center gap-4">
+                      <button
+                        type="button"
+                        onClick={() => profFileRef.current?.click()}
+                        title="Upload your own photo"
+                        className="group relative h-16 w-16 rounded-2xl overflow-hidden border-2 border-[#E6B15C]/70 bg-[#120906] shadow-md shrink-0 cursor-pointer"
+                      >
+                        <img
+                          src={profAvatar}
+                          alt={profName || user.full_name}
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                        />
+                        <span className="absolute inset-x-0 bottom-0 flex items-center justify-center bg-black/65 py-0.5 text-[9px] font-semibold text-[#E6B15C]">
+                          <Camera className="mr-1 h-2.5 w-2.5" />
+                          Edit
+                        </span>
+                      </button>
+                      <div className="min-w-0">
+                        <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#E6B15C]">
+                          <Sparkles className="h-3 w-3" />
+                          <span>ÉLÉGANCE Member Pass</span>
+                        </div>
+                        <h3 className="mt-1 truncate font-luxury text-2xl font-semibold text-[#F6EFE4]">
+                          {profName.trim() || user.full_name}
+                        </h3>
+                        <p className="truncate text-xs text-[#F6EFE4]/75">
+                          {user.email || 'Member Account'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="relative mt-6 grid grid-cols-2 gap-3 border-t border-[#F6EFE4]/12 pt-4 text-xs">
+                      <div className="rounded-xl bg-[#F6EFE4]/6 p-3">
+                        <span className="block text-[10px] uppercase tracking-wider text-[#F6EFE4]/60">
+                          Preferred Palate
+                        </span>
+                        <span className="mt-1 block font-semibold text-[#E6B15C]">{profCuisine}</span>
+                      </div>
+                      <div className="rounded-xl bg-[#F6EFE4]/6 p-3">
+                        <span className="block text-[10px] uppercase tracking-wider text-[#F6EFE4]/60">
+                          Verification
+                        </span>
+                        <span className="mt-1 inline-flex items-center gap-1 font-semibold text-emerald-300">
+                          <BadgeCheck className="h-3.5 w-3.5" />
+                          {user.emailVerified ? 'Verified' : 'Pending'}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="relative mt-4 grid grid-cols-3 gap-2 text-center border-t border-[#F6EFE4]/12 pt-4">
+                      <div>
+                        <p className="font-mono text-lg font-bold text-[#F6EFE4]">{orders.length}</p>
+                        <p className="text-[10px] text-[#F6EFE4]/65">Orders</p>
+                      </div>
+                      <div>
+                        <p className="font-mono text-lg font-bold text-[#F6EFE4]">
+                          {reservations.length}
+                        </p>
+                        <p className="text-[10px] text-[#F6EFE4]/65">Tables</p>
+                      </div>
+                      <div>
+                        <p className="font-mono text-lg font-bold text-[#F6EFE4]">
+                          {addresses.length}
+                        </p>
+                        <p className="text-[10px] text-[#F6EFE4]/65">Addresses</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {!user.emailVerified && (
+                    <div className="rounded-2xl border border-[#C6A15B]/45 bg-[#FAF5ED] p-4 flex items-center justify-between gap-3">
+                      <div className="text-xs text-[#2B1710]">
+                        <p className="font-semibold">Verify your email address</p>
+                        <p className="text-[#6B4E42] mt-0.5">
+                          Protect reservations &amp; express checkouts.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('/verify-email')}
+                        className="shrink-0 rounded-xl bg-[#2B1710] px-3.5 py-2 text-xs font-semibold text-[#F6EFE4] hover:bg-[#B4532A] cursor-pointer"
+                      >
+                        Verify Now
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Inline Profile Form */}
+                <form
+                  onSubmit={saveProfilePreferences}
+                  className="lg:col-span-7 rounded-3xl border border-[#242424]/10 bg-white p-6 space-y-5"
                 >
-                  Edit Profile &amp; Preferences
-                </button>
-                {!user.emailVerified && (
-                  <button
-                    type="button"
-                    onClick={() => onNavigate('/verify-email')}
-                    className="rounded-xl border border-[#C6A15B] px-4 py-2.5 text-xs font-semibold text-[#111111] cursor-pointer"
-                  >
-                    Verify Email Address
-                  </button>
-                )}
+                  <div>
+                    <h3 className="font-luxury text-xl text-[#111111]">
+                      Edit Personal Hospitality Profile
+                    </h3>
+                    <p className="text-xs text-[#74785A] mt-0.5">
+                      Changes sync across online ordering, table reservations, and checkout.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-xs font-semibold text-[#2B1710]">
+                        Profile Photo
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          ref={profFileRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handleDashAvatarUpload}
+                          className="sr-only"
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingPhoto}
+                          onClick={() => profFileRef.current?.click()}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#B4532A]/45 bg-[#FAF5ED] px-3 py-1 text-[11px] font-semibold text-[#B4532A] hover:bg-[#B4532A] hover:text-[#F6EFE4] transition-colors cursor-pointer"
+                        >
+                          <Upload className="h-3 w-3" />
+                          <span>{uploadingPhoto ? 'Uploading...' : 'Upload Own Photo'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowPhotoUrlInput((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-full border border-[#242424]/15 bg-white px-2.5 py-1 text-[11px] font-medium text-[#74785A] hover:border-[#B4532A] hover:text-[#2B1710] transition-colors cursor-pointer"
+                        >
+                          <Link2 className="h-3 w-3" />
+                          <span>Paste URL</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {showPhotoUrlInput && (
+                      <div className="flex gap-2">
+                        <input
+                          type="url"
+                          value={photoUrlDraft}
+                          onChange={(e) => setPhotoUrlDraft(e.target.value)}
+                          placeholder="https://example.com/my-photo.jpg"
+                          className="flex-1 h-9 rounded-xl border border-[#242424]/15 bg-[#F8F5EF] px-3 text-xs text-[#111111] focus:border-[#B4532A] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={applyDashPhotoUrl}
+                          className="rounded-xl bg-[#2B1710] px-3.5 text-xs font-semibold text-[#F6EFE4] hover:bg-[#B4532A] cursor-pointer"
+                        >
+                          Use Photo
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap gap-2.5">
+                      {allAvatars.map((av) => {
+                        const active = profAvatar === av.url;
+                        return (
+                          <button
+                            key={av.url}
+                            type="button"
+                            onClick={() => setProfAvatar(av.url)}
+                            className={`flex items-center gap-2 rounded-2xl border px-2.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                              active
+                                ? 'border-[#B4532A] bg-[#FAF5ED] text-[#2B1710] ring-2 ring-[#B4532A]/20'
+                                : 'border-[#242424]/12 bg-white text-[#74785A] hover:border-[#B4532A]/45'
+                            }`}
+                          >
+                            <img
+                              src={av.url}
+                              alt={av.label}
+                              className="h-8 w-8 rounded-xl object-cover"
+                            />
+                            <span>{av.label}</span>
+                            {active && <Check className="h-3.5 w-3.5 text-[#B4532A]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#2B1710] mb-1">
+                        Full Name
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        minLength={2}
+                        value={profName}
+                        onChange={(e) => setProfName(e.target.value)}
+                        className="w-full h-11 rounded-xl border border-[#242424]/15 bg-[#F8F5EF] px-3.5 text-sm text-[#111111] focus:border-[#B4532A] focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-[#2B1710] mb-1">
+                        Mobile Number
+                      </label>
+                      <div className="relative">
+                        <Phone className="h-4 w-4 text-[#74785A] absolute left-3.5 top-3.5" />
+                        <input
+                          type="tel"
+                          value={profPhone}
+                          onChange={(e) => setProfPhone(e.target.value)}
+                          placeholder="+91 98765 43210"
+                          className="w-full h-11 rounded-xl border border-[#242424]/15 bg-[#F8F5EF] pl-10 pr-3.5 text-sm text-[#111111] focus:border-[#B4532A] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2B1710] mb-2">
+                      Preferred Cuisine
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {cuisines.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setProfCuisine(c)}
+                          className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                            profCuisine === c
+                              ? 'bg-[#2B1710] text-[#E6B15C]'
+                              : 'border border-[#242424]/15 bg-[#F8F5EF] text-[#242424] hover:border-[#B4532A]'
+                          }`}
+                        >
+                          {c}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#2B1710] mb-1">
+                      Default Delivery Address
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={profAddress}
+                      onChange={(e) => setProfAddress(e.target.value)}
+                      placeholder="Apartment, Street, Landmark, PIN Code"
+                      className="w-full rounded-xl border border-[#242424]/15 bg-[#F8F5EF] px-3.5 py-2.5 text-sm text-[#111111] focus:border-[#B4532A] focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setTab('addresses')}
+                      className="text-xs font-semibold text-[#B4532A] hover:underline cursor-pointer"
+                    >
+                      Manage Saved Addresses ({addresses.length}) →
+                    </button>
+
+                    <button
+                      type="submit"
+                      disabled={savingProfile}
+                      className="inline-flex items-center gap-2 rounded-full bg-[#2B1710] px-6 py-2.5 text-xs font-semibold text-[#F6EFE4] hover:bg-[#B4532A] disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      <UtensilsCrossed className="h-3.5 w-3.5 text-[#E6B15C]" />
+                      <span>{savingProfile ? 'Saving Changes...' : 'Save Profile Changes'}</span>
+                    </button>
+                  </div>
+                </form>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </>
       )}
     </EleganceDashboardShell>

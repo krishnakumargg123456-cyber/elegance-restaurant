@@ -20,6 +20,7 @@ import {
 import { type EleganceDish, formatInr } from '../../types/elegance';
 import { useCart } from '../CartContext';
 import { FoodImage } from '../FoodImage';
+import { needsCustomerAuthOrProfile, useAuthSession } from '../../lib/authContext';
 
 export function DietarySquare({ isVeg }: { isVeg: boolean }) {
   return (
@@ -43,7 +44,7 @@ const CRAFT_TICKER_ITEMS = [
   'Stone-Ground Daily Spices',
   'Wood-Fired Clay Tandoors',
   '7 Global Culinary Traditions',
-  'Bandra Kurla Complex · Est. 2016',
+  'NH-19 Mathura · Est. 2016',
 ];
 
 export function EleganceHomeSections({
@@ -55,6 +56,7 @@ export function EleganceHomeSections({
 }) {
   const prefersReduced = Boolean(useReducedMotion());
   const { addDish } = useCart();
+  const authUser = useAuthSession();
   const [addedId, setAddedId] = useState<string | null>(null);
   const [sigFilter, setSigFilter] = useState<SignatureFilter>('all');
   const [spotlightIdx, setSpotlightIdx] = useState(0);
@@ -102,6 +104,10 @@ export function EleganceHomeSections({
   );
 
   function handleQuickAdd(dish: EleganceDish) {
+    if (needsCustomerAuthOrProfile(authUser)) {
+      onNavigate(`/menu/item/${encodeURIComponent(dish.id)}`);
+      return;
+    }
     addDish(dish, {
       quantity: 1,
       variant: dish.variants[0] || null,
@@ -248,7 +254,7 @@ export function EleganceHomeSections({
                   2016
                 </div>
                 <div className="mt-0.5 text-[11px] uppercase tracking-[0.14em] text-[#6B4E42]">
-                  BKC Mumbai
+                  Mathura, UP
                 </div>
               </div>
             </div>
@@ -852,7 +858,7 @@ function ReservationCtaBanner({
           <div className="max-w-2xl space-y-5">
             <div className="space-y-2.5">
               <p className="text-xs font-semibold uppercase tracking-[0.26em] text-[#E6B15C]">
-                Table Reservations · Bandra Kurla Complex
+                Table Reservations · NH-19, Chaumuhan, Mathura
               </p>
               <h2
                 id="reserve-cta-heading"

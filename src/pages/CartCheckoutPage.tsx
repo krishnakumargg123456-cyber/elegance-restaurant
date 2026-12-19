@@ -17,13 +17,19 @@ import {
   Truck,
   Utensils,
   Wallet,
-  X,
 } from 'lucide-react';
 import { useCart } from '../components/CartContext';
 import { FoodImage } from '../components/FoodImage';
 import { EleganceFooter } from '../components/elegance/EleganceFooter';
 import { EleganceHeader } from '../components/elegance/EleganceHeader';
+import { LuxuryPaymentGatewayModal } from '../components/elegance/LuxuryPaymentGatewayModal';
 import { apiRequest } from '../lib/api';
+import {
+  openRazorpayModal,
+  recordGatewayPaymentFailure,
+  verifyGatewayPaymentOnServer,
+  type PaymentCreateResponse,
+} from '../lib/razorpay';
 import { formatInr, type OnlineOrderRecord } from '../types/elegance';
 import type { UserProfile } from '../types/sanju';
 
@@ -62,20 +68,9 @@ interface SavedAddress {
   postal_code?: string | null;
 }
 
-interface PaymentSheetState {
-  orderId: string;
-  orderNumber: string;
-  amountPaise: number;
-  provider: string;
-  merchantId: string;
-  gatewayOrderId: string;
-  isSandbox: boolean;
-  sandboxChallenge: {
-    gatewayPaymentId: string;
-    signature: string;
-  };
-  method: 'UPI' | 'CARD' | 'NET_BANKING';
-}
+type PaymentSheetState = PaymentCreateResponse & {
+  method: 'UPI' | 'CARD' | 'NET_BANKING' | 'WALLET';
+};
 
 export function CartCheckoutPage({
   mode,
@@ -109,15 +104,21 @@ export function CartCheckoutPage({
   const [customerEmail, setCustomerEmail] = useState(user?.email || '');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [landmark, setLandmark] = useState('');
+  const [tableCode, setTableCode] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NET_BANKING' | 'COD' | 'PAY_AT_RESTAURANT'>('UPI');
+  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'CARD' | 'NET_BANKING' | 'WALLET' | 'COD' | 'PAY_AT_RESTAURANT'>('UPI');
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
+  const [gatewayStatus, setGatewayStatus] = useState<{
+    liveConfigured: boolean;
+    mode: 'LIVE' | 'TEST' | 'SANDBOX_FALLBACK';
+  } | null>(null);
+  const [pendingOrder, setPendingOrder] = useState<OnlineOrderRecord | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
   const [paymentSheet, setPaymentSheet] = useState<PaymentSheetState | null>(null);
   const [verifyingPayment, setVerifyingPayment] = useState(false);
-  const [upiIdInput, setUpiIdInput] = useState('guest@okaxis');
+  const [paymentWasDismissed, setPaymentWasDismissed] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState<string>(() =>
     typeof crypto !== 'undefined' && crypto.randomUUID
       ? crypto.randomUUID()
@@ -129,12 +130,28 @@ export function CartCheckoutPage({
   }, [initialOrderType]);
 
   useEffect(() => {
+    apiRequest<{ liveConfigured: boolean; mode: 'LIVE' | 'TEST' | 'SANDBOX_FALLBACK' }>(
+      '/api/payment/config-status'
+    )
+      .then(setGatewayStatus)
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    setPendingOrder(null);
+    setPaymentWasDismissed(false);
     setIdempotencyKey(
       typeof crypto !== 'undefined' && crypto.randomUUID
         ? crypto.randomUUID()
         : `ord_${Date.now()}_${Math.random().toString(36).slice(2)}`
     );
-  }, [items, orderType, paymentMethod, couponCode]);
+  }, [items, orderType, couponCode]);
+
+  useEffect(() => {
+    if (orderType !== 'DELIVERY' && paymentMethod === 'COD') {
+      setPaymentMethod('UPI');
+    }
+  }, [orderType, paymentMethod]);
 
   useEffect(() => {
     if (user) {
@@ -209,60 +226,144 @@ export function CartCheckoutPage({
     setLandmark(addr.landmark || '');
   }
 
+  async function launchGatewayPayment(order: OnlineOrderRecord, onlineMethod: 'UPI' | 'CARD' | 'NET_BANKING' | 'WALLET') {
+    const initPay = await apiRequest<PaymentCreateResponse>('/api/payment/create', {
+      method: 'POST',
+      body: {
+        orderId: order.id,
+        method: onlineMethod,
+      },
+    });
+
+    if (initPay.mode === 'razorpay_checkout' && initPay.razorpayOrderId) {
+      await openRazorpayModal({
+        payment: initPay,
+        preferredMethod: onlineMethod,
+        onSuccess: async (rzpResp) => {
+          setVerifyingPayment(true);
+          setSubmitError('');
+          try {
+            await verifyGatewayPaymentOnServer({
+              orderId: initPay.orderId,
+              gatewayOrderId: rzpResp.razorpay_order_id,
+              gatewayPaymentId: rzpResp.razorpay_payment_id,
+              signature: rzpResp.razorpay_signature,
+            });
+            setPendingOrder(null);
+            clearCart();
+            onNavigate(`/order-confirmation/${encodeURIComponent(initPay.orderNumber)}`);
+          } catch (err) {
+            setSubmitError(
+              err instanceof Error ? err.message : 'Razorpay signature verification failed.'
+            );
+          } finally {
+            setVerifyingPayment(false);
+          }
+        },
+        onFailure: (reason) => {
+          setPaymentWasDismissed(true);
+          recordGatewayPaymentFailure({
+            orderId: initPay.orderId,
+            gatewayOrderId: initPay.gatewayOrderId,
+            reason,
+          });
+          setSubmitError(`${reason} Your order #${initPay.orderNumber} is saved — click Pay to retry.`);
+        },
+        onDismiss: () => {
+          setPaymentWasDismissed(true);
+          recordGatewayPaymentFailure({
+            orderId: initPay.orderId,
+            gatewayOrderId: initPay.gatewayOrderId,
+            reason: 'Checkout closed before completing payment',
+          });
+          setSubmitError(
+            `Payment window closed. Your order #${initPay.orderNumber} is awaiting payment — click Pay to retry anytime.`
+          );
+        },
+      });
+      return;
+    }
+
+    setPaymentWasDismissed(false);
+    setPaymentSheet({
+      ...initPay,
+      method: onlineMethod,
+    });
+  }
+
   async function handlePlaceOrder(e: React.FormEvent) {
     e.preventDefault();
     if (items.length === 0) {
       setSubmitError('Your bag is empty. Add a dish before placing an order.');
       return;
     }
+    if (customerName.trim().length < 2) {
+      setSubmitError('Please enter your full name.');
+      return;
+    }
+    if (customerPhone.replace(/\D/g, '').length < 8) {
+      setSubmitError('Please enter a valid 10-digit mobile number for order updates.');
+      return;
+    }
+    if (orderType === 'DELIVERY' && deliveryAddress.trim().length < 6) {
+      setSubmitError('Please enter your complete delivery street address.');
+      return;
+    }
+
     setSubmitError('');
+    setPaymentWasDismissed(false);
     setSubmitting(true);
 
     try {
-      const created = await apiRequest<{ order: OnlineOrderRecord }>('/api/orders', {
-        method: 'POST',
-        headers: {
-          'Idempotency-Key': idempotencyKey,
-        },
-        body: {
-          customerName: customerName.trim(),
-          customerPhone: customerPhone.trim(),
-          customerEmail: customerEmail.trim(),
-          deliveryAddress: orderType === 'DELIVERY' ? deliveryAddress.trim() : undefined,
-          landmark: landmark.trim() || undefined,
-          instructions: instructions.trim() || undefined,
-          orderType,
-          paymentMethod,
-          couponCode: couponCode || null,
-          items: items.map((it) => ({
-            menuItemId: it.menuItemId,
-            quantity: it.quantity,
-            variant: it.variant,
-            spiceLevel: it.spiceLevel,
-            addons: it.addons,
-            instructions: it.instructions,
-          })),
-        },
-      });
+      let targetOrder = pendingOrder;
+      if (!targetOrder) {
+        const created = await apiRequest<{ order: OnlineOrderRecord }>('/api/orders', {
+          method: 'POST',
+          headers: {
+            'Idempotency-Key': idempotencyKey,
+          },
+          body: {
+            customerName: customerName.trim(),
+            customerPhone: customerPhone.trim(),
+            customerEmail: customerEmail.trim(),
+            deliveryAddress: orderType === 'DELIVERY' ? deliveryAddress.trim() : undefined,
+            landmark: landmark.trim() || undefined,
+            tableCode: orderType === 'DINE_IN' && tableCode.trim() ? tableCode.trim() : undefined,
+            instructions: instructions.trim() || undefined,
+            orderType,
+            paymentMethod,
+            couponCode: couponCode || null,
+            items: items.map((it) => ({
+              menuItemId: it.menuItemId,
+              quantity: it.quantity,
+              variant: it.variant,
+              spiceLevel: it.spiceLevel,
+              addons: it.addons,
+              instructions: it.instructions,
+            })),
+          },
+        });
+        targetOrder = created.order;
+        setPendingOrder(created.order);
+      }
 
       if (paymentMethod === 'COD' || paymentMethod === 'PAY_AT_RESTAURANT') {
+        if (targetOrder.payment_method !== paymentMethod) {
+          await apiRequest<{ order: OnlineOrderRecord }>(
+            `/api/orders/${encodeURIComponent(targetOrder.id)}/payment-method`,
+            {
+              method: 'PATCH',
+              body: { paymentMethod },
+            }
+          );
+        }
+        setPendingOrder(null);
         clearCart();
-        onNavigate(`/order-confirmation/${encodeURIComponent(created.order.order_number)}`);
+        onNavigate(`/order-confirmation/${encodeURIComponent(targetOrder.order_number)}`);
         return;
       }
 
-      const initPay = await apiRequest<Omit<PaymentSheetState, 'method'>>('/api/payment/create', {
-        method: 'POST',
-        body: {
-          orderId: created.order.id,
-          method: paymentMethod,
-        },
-      });
-
-      setPaymentSheet({
-        ...initPay,
-        method: paymentMethod,
-      });
+      await launchGatewayPayment(targetOrder, paymentMethod);
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Unable to place order.');
     } finally {
@@ -270,30 +371,7 @@ export function CartCheckoutPage({
     }
   }
 
-  async function handleConfirmGatewayPayment() {
-    if (!paymentSheet) return;
-    setVerifyingPayment(true);
-    setSubmitError('');
-    try {
-      await apiRequest('/api/payment/verify', {
-        method: 'POST',
-        body: {
-          orderId: paymentSheet.orderId,
-          gatewayOrderId: paymentSheet.gatewayOrderId,
-          gatewayPaymentId: paymentSheet.sandboxChallenge.gatewayPaymentId,
-          signature: paymentSheet.sandboxChallenge.signature,
-        },
-      });
-      const orderNum = paymentSheet.orderNumber;
-      setPaymentSheet(null);
-      clearCart();
-      onNavigate(`/order-confirmation/${encodeURIComponent(orderNum)}`);
-    } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Payment signature verification failed.');
-    } finally {
-      setVerifyingPayment(false);
-    }
-  }
+  // Gateway Modal Success/Close handlers managed by LuxuryPaymentGatewayModal
 
   const displaySubtotal = preview?.subtotalPaise ?? subtotalPaise;
   const displayDiscount = preview?.discountPaise ?? 0;
@@ -570,7 +648,7 @@ export function CartCheckoutPage({
                       required
                       value={customerPhone}
                       onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="+91 98200 11223"
+                      placeholder="+91 96935 33817"
                       className="w-full rounded-2xl border border-[#2B1710]/15 bg-[#FAF5ED] px-4 py-2.5 text-sm text-[#2B1710] focus:border-[#B4532A] focus:outline-none"
                     />
                   </div>
@@ -600,7 +678,7 @@ export function CartCheckoutPage({
                         rows={2}
                         value={deliveryAddress}
                         onChange={(e) => setDeliveryAddress(e.target.value)}
-                        placeholder="Flat 402, Crest Residences, Bandra West, Mumbai 400050"
+                        placeholder="7km Stone, NH-19, Mathura-Delhi Road, Chaumuhan, Mathura 281406"
                         className="w-full rounded-2xl border border-[#2B1710]/15 bg-[#FAF5ED] px-4 py-2.5 text-sm text-[#2B1710] focus:border-[#B4532A] focus:outline-none"
                       />
                     </div>
@@ -615,6 +693,30 @@ export function CartCheckoutPage({
                         placeholder="Opposite Pali Hill Park"
                         className="w-full rounded-2xl border border-[#2B1710]/15 bg-[#FAF5ED] px-4 py-2.5 text-sm text-[#2B1710] focus:border-[#B4532A] focus:outline-none"
                       />
+                    </div>
+                  </div>
+                )}
+
+                {orderType === 'DINE_IN' && (
+                  <div className="space-y-2">
+                    <label className="block text-xs font-semibold text-[#2B1710]/80">
+                      Table Preference / Table Code (Optional)
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {['', 'T-01', 'T-04', 'T-08', 'T-12', 'Terrace'].map((tbl) => (
+                        <button
+                          key={tbl || 'auto'}
+                          type="button"
+                          onClick={() => setTableCode(tbl)}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
+                            tableCode === tbl
+                              ? 'border-[#B4532A] bg-[#2B1710] text-[#E6B15C]'
+                              : 'border-[#2B1710]/15 bg-[#FAF5ED] text-[#2B1710] hover:border-[#B4532A]'
+                          }`}
+                        >
+                          {tbl ? `Table ${tbl}` : 'Host Assigned'}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -634,37 +736,80 @@ export function CartCheckoutPage({
 
                 {/* Payment Method Selector */}
                 <div className="pt-2 space-y-3">
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#B4532A]">
-                    Select Payment Method
-                  </p>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#B4532A]">
+                      Select Payment Method
+                    </p>
+                    <span
+                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200 px-2.5 py-0.5 text-[10px] font-semibold"
+                    >
+                      <ShieldCheck className="h-3 w-3" />
+                      <span>
+                        {gatewayStatus?.mode === 'LIVE'
+                          ? '100% Secure · Razorpay Live'
+                          : '100% Secure · Powered by Razorpay'}
+                      </span>
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     {[
-                      { id: 'UPI' as const, label: 'UPI / GPay', icon: Smartphone },
-                      { id: 'CARD' as const, label: 'Credit / Debit', icon: CreditCard },
-                      { id: 'NET_BANKING' as const, label: 'Net Banking', icon: ShieldCheck },
-                      { id: 'COD' as const, label: 'Cash on Delivery', icon: Wallet },
-                      { id: 'PAY_AT_RESTAURANT' as const, label: 'Pay at Counter', icon: Store },
-                    ].map((pm) => {
-                      const Icon = pm.icon;
-                      const active = paymentMethod === pm.id;
-                      return (
-                        <button
-                          key={pm.id}
-                          type="button"
-                          onClick={() => setPaymentMethod(pm.id)}
-                          className={`rounded-2xl border p-3 text-left transition-all cursor-pointer ${
-                            active
-                              ? 'border-[#B4532A] bg-[#2B1710] text-[#F6EFE4]'
-                              : 'border-[#2B1710]/12 bg-[#FAF5ED] text-[#2B1710] hover:border-[#B4532A]/45'
-                          }`}
-                        >
-                          <Icon className={`h-4 w-4 mb-1.5 ${active ? 'text-[#E6B15C]' : 'text-[#B4532A]'}`} />
-                          <div className="text-xs font-bold">{pm.label}</div>
-                        </button>
-                      );
-                    })}
+                      { id: 'UPI' as const, label: 'UPI / GPay / PhonePe', sub: 'Razorpay Instant UPI', icon: Smartphone, show: true },
+                      { id: 'CARD' as const, label: 'Credit / Debit Card', sub: 'Visa · Mastercard · RuPay', icon: CreditCard, show: true },
+                      { id: 'NET_BANKING' as const, label: 'Net Banking', sub: 'HDFC · ICICI · SBI · Axis', icon: ShieldCheck, show: true },
+                      { id: 'WALLET' as const, label: 'Wallets / Pay Later', sub: 'Amazon Pay · Paytm · Ola', icon: Wallet, show: true },
+                      { id: 'COD' as const, label: 'Cash on Delivery', sub: 'Pay courier at doorstep', icon: Wallet, show: orderType === 'DELIVERY' },
+                      { id: 'PAY_AT_RESTAURANT' as const, label: 'Pay at Counter', sub: 'Settle bill at desk', icon: Store, show: true },
+                    ]
+                      .filter((pm) => pm.show)
+                      .map((pm) => {
+                        const Icon = pm.icon;
+                        const active = paymentMethod === pm.id;
+                        return (
+                          <button
+                            key={pm.id}
+                            type="button"
+                            onClick={() => setPaymentMethod(pm.id)}
+                            className={`rounded-2xl border p-3 text-left transition-all cursor-pointer ${
+                              active
+                                ? 'border-[#B4532A] bg-[#2B1710] text-[#F6EFE4] shadow-md'
+                                : 'border-[#2B1710]/12 bg-[#FAF5ED] text-[#2B1710] hover:border-[#B4532A]/45'
+                            }`}
+                          >
+                            <Icon className={`h-4 w-4 mb-1.5 ${active ? 'text-[#E6B15C]' : 'text-[#B4532A]'}`} />
+                            <div className="text-xs font-bold leading-tight">{pm.label}</div>
+                            <div className={`text-[10px] mt-0.5 ${active ? 'text-[#F6EFE4]/75' : 'text-[#2B1710]/55'}`}>
+                              {pm.sub}
+                            </div>
+                          </button>
+                        );
+                      })}
                   </div>
                 </div>
+
+                {pendingOrder && paymentWasDismissed && (
+                  <div className="rounded-2xl border border-[#E6B15C]/50 bg-[#EFE5D5] px-4 py-3 text-xs text-[#2B1710] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Order <strong className="font-mono">{pendingOrder.order_number}</strong> saved — complete{' '}
+                      {paymentMethod === 'COD' || paymentMethod === 'PAY_AT_RESTAURANT'
+                        ? paymentMethod.replace(/_/g, ' ')
+                        : paymentMethod === 'UPI'
+                          ? 'UPI QR scan & UTR'
+                          : paymentMethod.replace(/_/g, ' ')}{' '}
+                      verification below or track live status.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const num = pendingOrder.order_number;
+                        clearCart();
+                        onNavigate(`/track-order/${encodeURIComponent(num)}`);
+                      }}
+                      className="font-semibold text-[#B4532A] underline cursor-pointer"
+                    >
+                      Track Order →
+                    </button>
+                  </div>
+                )}
 
                 {submitError && (
                   <div className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
@@ -674,16 +819,30 @@ export function CartCheckoutPage({
 
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || verifyingPayment}
                   className="w-full inline-flex items-center justify-center gap-2 rounded-full bg-[#B4532A] px-6 py-4 text-sm font-bold text-[#F6EFE4] shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-[#933F1D] cursor-pointer disabled:opacity-60"
                 >
                   <Lock className="h-4 w-4" />
                   <span>
-                    {submitting
-                      ? 'Creating Order...'
-                      : paymentMethod === 'COD' || paymentMethod === 'PAY_AT_RESTAURANT'
-                      ? `Place Order · ${formatInr(displayTotal)}`
-                      : `Pay & Place Order · ${formatInr(displayTotal)}`}
+                    {verifyingPayment
+                      ? 'Verifying Payment...'
+                      : submitting
+                        ? 'Opening Checkout...'
+                        : pendingOrder
+                          ? paymentMethod === 'COD' || paymentMethod === 'PAY_AT_RESTAURANT'
+                            ? `Switch & Confirm Order · ${formatInr(displayTotal)}`
+                            : gatewayStatus?.mode === 'LIVE'
+                              ? `Complete Razorpay Payment · ${formatInr(displayTotal)}`
+                              : paymentMethod === 'UPI'
+                                ? `Open UPI QR & Verify Payment · ${formatInr(displayTotal)}`
+                                : `Complete ${paymentMethod.replace(/_/g, ' ')} Payment · ${formatInr(displayTotal)}`
+                          : paymentMethod === 'COD' || paymentMethod === 'PAY_AT_RESTAURANT'
+                            ? `Confirm Order · ${formatInr(displayTotal)}`
+                            : gatewayStatus?.mode === 'LIVE'
+                              ? `Pay via Razorpay · ${formatInr(displayTotal)}`
+                              : paymentMethod === 'UPI'
+                                ? `Pay via UPI QR · ${formatInr(displayTotal)}`
+                                : `Pay Securely · ${formatInr(displayTotal)}`}
                   </span>
                 </button>
               </form>
@@ -805,85 +964,30 @@ export function CartCheckoutPage({
         )}
       </main>
 
-      {/* Razorpay / Sandbox Secure Payment Modal */}
-      {paymentSheet && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#2B1710]/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl border border-[#E6B15C]/40 bg-[#FAF5ED] p-6 text-[#2B1710] shadow-2xl space-y-5">
-            <div className="flex items-start justify-between border-b border-[#2B1710]/10 pb-4">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#B4532A]">
-                  {paymentSheet.provider} · Encrypted Checkout
-                </p>
-                <h3 className="font-editorial text-2xl text-[#2B1710]">
-                  Pay {formatInr(paymentSheet.amountPaise)}
-                </h3>
-                <p className="text-xs text-[#2B1710]/65 mt-0.5">
-                  Order #{paymentSheet.orderNumber} · {paymentSheet.method}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPaymentSheet(null)}
-                aria-label="Close payment modal"
-                className="rounded-full border border-[#2B1710]/15 p-1.5 hover:border-[#B4532A] cursor-pointer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {paymentSheet.method === 'UPI' && (
-              <div className="space-y-2">
-                <label className="block text-xs font-semibold text-[#2B1710]/80">
-                  UPI ID / VPA
-                </label>
-                <input
-                  type="text"
-                  value={upiIdInput}
-                  onChange={(e) => setUpiIdInput(e.target.value)}
-                  className="w-full rounded-2xl border border-[#2B1710]/15 bg-[#F6EFE4] px-4 py-2.5 text-sm font-mono"
-                />
-              </div>
-            )}
-
-            <div className="rounded-2xl bg-[#EFE5D5] p-3.5 text-xs text-[#2B1710]/80 space-y-1">
-              <div className="font-semibold text-[#2B1710]">
-                Cryptographic Signature Verification
-              </div>
-              <p>
-                Payment confirmation verifies an HMAC-SHA256 gateway signature on the ÉLÉGANCE server before dispatching to the kitchen.
-              </p>
-            </div>
-
-            {submitError && (
-              <p className="text-xs text-red-700 font-medium">{submitError}</p>
-            )}
-
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  const num = paymentSheet.orderNumber;
-                  setPaymentSheet(null);
-                  clearCart();
-                  onNavigate(`/track-order/${encodeURIComponent(num)}`);
-                }}
-                className="rounded-full border border-[#2B1710]/20 bg-[#F6EFE4] py-3 text-xs font-semibold text-[#2B1710] cursor-pointer"
-              >
-                Pay Later / Track
-              </button>
-              <button
-                type="button"
-                disabled={verifyingPayment}
-                onClick={handleConfirmGatewayPayment}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full bg-emerald-700 py-3 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer disabled:opacity-60"
-              >
-                <ShieldCheck className="h-4 w-4" />
-                <span>{verifyingPayment ? 'Verifying...' : `Authorize ${formatInr(paymentSheet.amountPaise)}`}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Interactive Razorpay Checkout Gateway */}
+      <LuxuryPaymentGatewayModal
+        payment={paymentSheet}
+        initialMethod={paymentSheet?.method || 'UPI'}
+        onSuccess={(orderNum) => {
+          setPaymentSheet(null);
+          setPendingOrder(null);
+          setPaymentWasDismissed(false);
+          clearCart();
+          onNavigate(`/order-confirmation/${encodeURIComponent(orderNum)}`);
+        }}
+        onTrackOrder={(orderNum) => {
+          setPaymentSheet(null);
+          clearCart();
+          onNavigate(`/track-order/${encodeURIComponent(orderNum)}`);
+        }}
+        onClose={(reason) => {
+          setPaymentSheet(null);
+          setPaymentWasDismissed(true);
+          if (reason) {
+            setSubmitError(reason);
+          }
+        }}
+      />
 
       <EleganceFooter onNavigate={onNavigate} />
     </div>

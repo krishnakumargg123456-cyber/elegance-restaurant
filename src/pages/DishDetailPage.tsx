@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -22,6 +22,7 @@ import { useCart } from '../components/CartContext';
 import { FoodImage } from '../components/FoodImage';
 import { getDishCulinaryStory } from '../data/dishStories';
 import { apiRequest } from '../lib/api';
+import { usePublicStorefrontSync } from '../lib/useWebsiteSettings';
 import { type EleganceDish, formatInr } from '../types/elegance';
 import type { UserProfile } from '../types/sanju';
 
@@ -127,37 +128,50 @@ export function DishDetailPage({
   const [savedWish, setSavedWish] = useState(false);
   const [addedDone, setAddedDone] = useState(false);
 
-  useEffect(() => {
-    const heroFallback = HERO_DISH_FALLBACKS[dishId];
-    if (heroFallback) {
-      setDish(heroFallback);
-      setRecommended([]);
-      setVariant(heroFallback.variants[0] || '');
-      setSpiceLevel(heroFallback.spiceLevels[1] || heroFallback.spiceLevels[0] || '');
-      setSelectedAddons([]);
-      setQty(1);
-      setLoading(false);
-      return;
-    }
+  const loadDish = useCallback(
+    (silent = false) => {
+      const heroFallback = HERO_DISH_FALLBACKS[dishId];
+      if (!silent) setLoading(true);
+      apiRequest<{ dish: EleganceDish; recommended: EleganceDish[] }>(
+        `/api/menu/${encodeURIComponent(dishId)}`
+      )
+        .then((res) => {
+          setDish(res.dish);
+          setRecommended(res.recommended || []);
+          if (!silent) {
+            setVariant(res.dish.variants?.[0] || '');
+            setSpiceLevel(res.dish.spiceLevels?.[1] || res.dish.spiceLevels?.[0] || '');
+            setSelectedAddons([]);
+            setQty(1);
+          }
+        })
+        .catch(() => {
+          if (heroFallback) {
+            setDish(heroFallback);
+            setRecommended([]);
+            if (!silent) {
+              setVariant(heroFallback.variants[0] || '');
+              setSpiceLevel(heroFallback.spiceLevels[1] || heroFallback.spiceLevels[0] || '');
+              setSelectedAddons([]);
+              setQty(1);
+            }
+          } else if (!silent) {
+            setDish(null);
+            setRecommended([]);
+          }
+        })
+        .finally(() => {
+          if (!silent) setLoading(false);
+        });
+    },
+    [dishId]
+  );
 
-    setLoading(true);
-    apiRequest<{ dish: EleganceDish; recommended: EleganceDish[] }>(
-      `/api/menu/${encodeURIComponent(dishId)}`
-    )
-      .then((res) => {
-        setDish(res.dish);
-        setRecommended(res.recommended || []);
-        setVariant(res.dish.variants?.[0] || '');
-        setSpiceLevel(res.dish.spiceLevels?.[1] || res.dish.spiceLevels?.[0] || '');
-        setSelectedAddons([]);
-        setQty(1);
-      })
-      .catch(() => {
-        setDish(null);
-        setRecommended([]);
-      })
-      .finally(() => setLoading(false));
-  }, [dishId]);
+  useEffect(() => {
+    loadDish(false);
+  }, [loadDish]);
+
+  usePublicStorefrontSync(['menu.updated'], () => loadDish(true));
 
   useEffect(() => {
     if (!user) {

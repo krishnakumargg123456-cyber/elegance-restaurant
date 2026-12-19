@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { notifyStorefrontMutation } from '../../lib/useWebsiteSettings';
 import { formatPaise } from '../../types/sanju';
 import { LuxuryConfirmDialog, LuxuryEmptyState, LuxuryLoadingSkeleton } from '../dashboards/EleganceDashboardShell';
 import { CouponsPanel, MenuManagementPanel, type CategoryRow } from '../dashboards/EleganceManagementPanels';
@@ -141,6 +142,7 @@ export function AdminMenuCatalogueView({
         onNotify('success', `${name.trim()} added to menu.`);
       }
       setModalOpen(false);
+      notifyStorefrontMutation('menu.updated');
       load();
       onAfterMutation();
     } catch (err) {
@@ -157,6 +159,7 @@ export function AdminMenuCatalogueView({
         body: { isAvailable: !d.isAvailable },
       });
       onNotify('info', `${d.name} marked ${!d.isAvailable ? 'available' : 'sold out'}.`);
+      notifyStorefrontMutation('menu.updated');
       load();
       onAfterMutation();
     } catch (err) {
@@ -170,6 +173,7 @@ export function AdminMenuCatalogueView({
       await apiRequest(`/api/admin/restaurant/menu/${deleteTarget.id}`, { method: 'DELETE' });
       onNotify('success', `${deleteTarget.name} removed from catalogue.`);
       setDeleteTarget(null);
+      notifyStorefrontMutation('menu.updated');
       load();
       onAfterMutation();
     } catch (err) {

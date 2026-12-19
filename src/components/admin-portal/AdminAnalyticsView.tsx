@@ -429,6 +429,108 @@ export function AdminReportsView({
           </div>
         </div>
       </div>
+
+      {reports.websiteEngagement && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="rounded-2xl border border-[#E7E0D3] bg-white p-5">
+              <p className="text-[11px] font-medium text-[#74785A]">Public Guest Reviews</p>
+              <p className="mt-1.5 font-luxury text-2xl text-[#111111] tabular-nums">
+                {reports.websiteEngagement.reviewCount}{' '}
+                <span className="text-sm font-sans text-[#C6A15B]">
+                  ({reports.websiteEngagement.avgRating}★)
+                </span>
+              </p>
+              <p className="mt-1 text-[11px] text-[#74785A]">
+                {reports.websiteEngagement.fiveStarReviews} five-star ·{' '}
+                {reports.websiteEngagement.unrepliedReviews} awaiting reply
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#E7E0D3] bg-white p-5">
+              <p className="text-[11px] font-medium text-[#74785A]">Contact &amp; Support Desk</p>
+              <p className="mt-1.5 font-luxury text-2xl text-[#111111] tabular-nums">
+                {reports.websiteEngagement.totalSupportRequests}
+              </p>
+              <p className="mt-1 text-[11px] text-[#74785A]">
+                {reports.websiteEngagement.openSupportRequests} open ·{' '}
+                {reports.websiteEngagement.resolvedSupportRequests} resolved
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#E7E0D3] bg-white p-5">
+              <p className="text-[11px] font-medium text-[#74785A]">Newsletter Subscribers</p>
+              <p className="mt-1.5 font-luxury text-2xl text-[#111111] tabular-nums">
+                {reports.websiteEngagement.newsletterSubscribersCount}
+              </p>
+              <p className="mt-1 text-[11px] text-[#74785A]">
+                {reports.websiteEngagement.publishedGalleryCount} published gallery frames
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-[#E7E0D3] bg-white p-5">
+              <p className="text-[11px] font-medium text-[#74785A]">Promo Redemptions</p>
+              <p className="mt-1.5 font-luxury text-2xl text-[#111111] tabular-nums">
+                {reports.websiteEngagement.totalCouponRedemptions}
+              </p>
+              <p className="mt-1 text-[11px] text-[#74785A]">
+                {reports.websiteEngagement.activeCouponsCount} active codes
+                {reports.revenueAuthorized &&
+                reports.websiteEngagement.totalDiscountGivenPaise !== null
+                  ? ` · ${formatPaise(reports.websiteEngagement.totalDiscountGivenPaise)} saved`
+                  : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="rounded-2xl border border-[#E7E0D3] bg-white p-5 space-y-3">
+              <h2 className="font-luxury text-lg text-[#111111]">Promo Code Performance</h2>
+              {reports.websiteEngagement.couponPerformance.length === 0 ? (
+                <p className="text-xs text-[#74785A] py-3">No promotional coupons created yet.</p>
+              ) : (
+                <div className="divide-y divide-[#E7E0D3]/65 text-xs">
+                  {reports.websiteEngagement.couponPerformance.map((cpn) => (
+                    <div key={cpn.code} className="py-2.5 flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-mono font-semibold text-[#111111]">{cpn.code}</span>
+                        {cpn.title && (
+                          <span className="ml-2 text-[#74785A]">{cpn.title}</span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[#74785A] tabular-nums">
+                        {cpn.used_count} uses · {cpn.is_active ? 'Active' : 'Paused'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-[#E7E0D3] bg-white p-5 space-y-3">
+              <h2 className="font-luxury text-lg text-[#111111]">
+                Recent Newsletter Subscribers
+              </h2>
+              {reports.websiteEngagement.recentSubscribers.length === 0 ? (
+                <p className="text-xs text-[#74785A] py-3">
+                  Footer newsletter signups from the public website will appear here.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E7E0D3]/65 text-xs">
+                  {reports.websiteEngagement.recentSubscribers.map((sub) => (
+                    <div key={sub.email} className="py-2 flex items-center justify-between gap-2">
+                      <span className="font-medium text-[#111111] truncate">{sub.email}</span>
+                      <span className="font-mono text-[11px] text-[#74785A] shrink-0">
+                        {String(sub.created_at || '').slice(0, 10)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

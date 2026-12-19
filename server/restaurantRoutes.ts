@@ -3,9 +3,14 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import { db } from './db.ts';
 import { optionalAuth, requireAuth, type AuthedRequest } from './authRoutes.ts';
-import { checkRateLimit, decryptSecret, verifyHmacHex } from './security.ts';
+import { checkRateLimit, decryptSecret, encryptSecret, verifyHmacHex } from './security.ts';
 import { emitRealtimeEvent } from './socket.ts';
-import { resolveTrustedRoleAndPerms, writeEleganceAudit } from './eleganceAuthRoutes.ts';
+import {
+  requireEleganceStrictRole,
+  resolveTrustedRoleAndPerms,
+  writeEleganceAudit,
+  type EleganceAuthedRequest,
+} from './eleganceAuthRoutes.ts';
 import {
   getUnifiedAnalytics,
   listUnifiedOrders,
@@ -44,6 +49,86 @@ function sanitizeAssetUrl(url: string | undefined | null): string | null {
     return trimmed.slice(0, 500);
   }
   return null;
+}
+
+function resolveRazorpayConfig(): {
+  keyId: string;
+  keySecret: string;
+  webhookSecret: string;
+  isSandbox: boolean;
+  liveConfigured: boolean;
+  source: 'ENV' | 'DATABASE' | 'SANDBOX_FALLBACK';
+} {
+  const payAcct = db
+    .prepare(
+      `SELECT provider, merchant_id, credentials_enc, webhook_secret_enc, is_sandbox
+       FROM restaurant_payment_accounts
+       WHERE restaurant_id = ? AND is_active = 1
+       LIMIT 1`
+    )
+    .get(DEFAULT_RESTAURANT_ID) as
+    | {
+        provider: string;
+        merchant_id: string;
+        credentials_enc: string;
+        webhook_secret_enc: string | null;
+        is_sandbox: number;
+      }
+    | undefined;
+
+  const dbCreds = safeJsonParse<{ keyId?: string; keySecret?: string }>(
+    decryptSecret(payAcct?.credentials_enc || ''),
+    {}
+  );
+  const dbWebhookSecret = decryptSecret(payAcct?.webhook_secret_enc || '').trim();
+
+  const envKeyId = (process.env.RAZORPAY_KEY_ID || '').trim();
+  const envKeySecret = (process.env.RAZORPAY_KEY_SECRET || '').trim();
+  const envWebhookSecret = (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim();
+
+  const isRealKeyPair = (id: string, sec: string) =>
+    Boolean(
+      id &&
+        sec &&
+        (id.startsWith('rzp_test_') || id.startsWith('rzp_live_')) &&
+        !id.includes('royalbites') &&
+        !id.includes('placeholder') &&
+        sec !== 'sandbox_secret_placeholder' &&
+        sec.length >= 10
+    );
+
+  if (isRealKeyPair(envKeyId, envKeySecret)) {
+    return {
+      keyId: envKeyId,
+      keySecret: envKeySecret,
+      webhookSecret: envWebhookSecret || dbWebhookSecret || '',
+      isSandbox: envKeyId.startsWith('rzp_test_'),
+      liveConfigured: true,
+      source: 'ENV',
+    };
+  }
+
+  const dbKeyId = (dbCreds.keyId || payAcct?.merchant_id || '').trim();
+  const dbKeySecret = (dbCreds.keySecret || '').trim();
+  if (isRealKeyPair(dbKeyId, dbKeySecret)) {
+    return {
+      keyId: dbKeyId,
+      keySecret: dbKeySecret,
+      webhookSecret: envWebhookSecret || dbWebhookSecret || '',
+      isSandbox: Boolean(payAcct?.is_sandbox) || dbKeyId.startsWith('rzp_test_'),
+      liveConfigured: true,
+      source: 'DATABASE',
+    };
+  }
+
+  return {
+    keyId: dbKeyId || 'rzp_test_elegance',
+    keySecret: dbKeySecret || 'sandbox_secret_placeholder',
+    webhookSecret: envWebhookSecret || dbWebhookSecret || 'rzp_whsec_sandbox_royalbites',
+    isSandbox: true,
+    liveConfigured: false,
+    source: 'SANDBOX_FALLBACK',
+  };
 }
 
 function getClientIp(req: AuthedRequest): string {
@@ -176,6 +261,17 @@ interface OnlineOrderItemInput {
   instructions?: string | null;
 }
 
+function isCouponExpired(expiresAt: string | null | undefined): boolean {
+  if (!expiresAt) return false;
+  const trimmed = expiresAt.trim();
+  if (!trimmed) return false;
+  // Date-only strings (e.g. from <input type="date">) remain valid through the end of that day.
+  const targetMs = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? new Date(`${trimmed}T23:59:59.999`).getTime()
+    : new Date(trimmed).getTime();
+  return Number.isFinite(targetMs) && targetMs < Date.now();
+}
+
 function repriceOnlineOrder(
   rawItems: OnlineOrderItemInput[],
   orderType: 'DELIVERY' | 'TAKEAWAY' | 'DINE_IN',
@@ -286,7 +382,7 @@ function repriceOnlineOrder(
 
     if (!coupon || !coupon.is_active) {
       couponError = 'Coupon code is invalid or inactive.';
-    } else if (coupon.expires_at && new Date(coupon.expires_at).getTime() < Date.now()) {
+    } else if (isCouponExpired(coupon.expires_at)) {
       couponError = 'This coupon has expired.';
     } else if (coupon.usage_limit && coupon.used_count >= coupon.usage_limit) {
       couponError = 'Coupon redemption limit reached.';
@@ -544,12 +640,28 @@ export function registerRestaurantRoutes(app: Express): void {
       .prepare(`SELECT * FROM website_settings WHERE restaurant_id = ?`)
       .get(DEFAULT_RESTAURANT_ID) as Record<string, unknown> | undefined;
 
-    const offers = db
+    const rawOffers = db
       .prepare(
-        `SELECT id, code, discount_type, discount_value, min_order_paise, max_discount_paise, expires_at
+        `SELECT id, code, title, description, discount_type, discount_value, min_order_paise, max_discount_paise, usage_limit, used_count, expires_at
          FROM coupons WHERE restaurant_id = ? AND is_active = 1 ORDER BY min_order_paise ASC`
       )
-      .all(DEFAULT_RESTAURANT_ID);
+      .all(DEFAULT_RESTAURANT_ID) as Array<{
+        id: string;
+        code: string;
+        title: string | null;
+        description: string | null;
+        discount_type: string;
+        discount_value: number;
+        min_order_paise: number;
+        max_discount_paise: number | null;
+        usage_limit: number | null;
+        used_count: number;
+        expires_at: string | null;
+      }>;
+
+    const offers = rawOffers.filter(
+      (c) => !isCouponExpired(c.expires_at) && (!c.usage_limit || c.used_count < c.usage_limit)
+    );
 
     const reviews = db
       .prepare(
@@ -589,6 +701,12 @@ export function registerRestaurantRoutes(app: Express): void {
             gstRateBps: Number(settings.gst_rate_bps || 500),
             heroHeadline: settings.hero_headline,
             heroSubtext: settings.hero_subtext,
+            aboutStory: settings.about_story || null,
+            aboutMission: settings.about_mission || null,
+            aboutVision: settings.about_vision || null,
+            seoTitle: settings.seo_title || null,
+            seoDescription: settings.seo_description || null,
+            ogImageUrl: settings.og_image_url || null,
           }
         : null,
       offers,
@@ -687,7 +805,7 @@ export function registerRestaurantRoutes(app: Express): void {
       orderType: z.enum(['DELIVERY', 'TAKEAWAY', 'DINE_IN']).default('DELIVERY'),
       orderSource: z.enum(['WEBSITE', 'PHONE', 'STAFF_ENTRY']).optional(),
       tableCode: z.string().max(20).optional(),
-      paymentMethod: z.enum(['UPI', 'CARD', 'NET_BANKING', 'COD', 'PAY_AT_RESTAURANT', 'CASH']).default('UPI'),
+      paymentMethod: z.enum(['UPI', 'CARD', 'NET_BANKING', 'WALLET', 'RAZORPAY', 'COD', 'PAY_AT_RESTAURANT', 'CASH']).default('UPI'),
       couponCode: z.string().nullable().optional(),
       items: z
         .array(
@@ -848,11 +966,120 @@ export function registerRestaurantRoutes(app: Express): void {
     res.status(201).json(responsePayload);
   });
 
-  // 4. Online Payment Creation & Cryptographic HMAC Signature Verification
-  app.post('/api/payment/create', (req, res) => {
+  // 4. Online Payment Creation & Real Razorpay / Cryptographic HMAC Signature Verification
+  app.get('/api/payment/config-status', (_req, res) => {
+    const cfg = resolveRazorpayConfig();
+    res.json({
+      provider: 'RAZORPAY',
+      liveConfigured: cfg.liveConfigured,
+      mode: !cfg.liveConfigured ? 'SANDBOX_FALLBACK' : cfg.keyId.startsWith('rzp_live_') ? 'LIVE' : 'TEST',
+      keyIdPrefix: cfg.keyId.slice(0, 12),
+      source: cfg.source,
+    });
+  });
+
+  app.get(
+    '/api/admin/restaurant/payment-gateway',
+    requireAuth,
+    requireEleganceStrictRole(['OWNER', 'ADMIN']),
+    (_req: EleganceAuthedRequest, res) => {
+      const cfg = resolveRazorpayConfig();
+      const maskedKeyId =
+        cfg.keyId.length > 12 ? `${cfg.keyId.slice(0, 9)}****${cfg.keyId.slice(-4)}` : cfg.keyId;
+      res.json({
+        provider: 'RAZORPAY',
+        liveConfigured: cfg.liveConfigured,
+        mode: !cfg.liveConfigured ? 'SANDBOX_FALLBACK' : cfg.keyId.startsWith('rzp_live_') ? 'LIVE' : 'TEST',
+        source: cfg.source,
+        keyId: cfg.liveConfigured ? maskedKeyId : '',
+        rawKeyIdPreview: cfg.keyId,
+        hasSecret: cfg.liveConfigured,
+        hasWebhookSecret: Boolean(cfg.webhookSecret && !cfg.webhookSecret.includes('sandbox')),
+        isSandbox: cfg.isSandbox,
+      });
+    }
+  );
+
+  app.patch(
+    '/api/admin/restaurant/payment-gateway',
+    requireAuth,
+    requireEleganceStrictRole(['OWNER', 'ADMIN']),
+    (req: EleganceAuthedRequest, res) => {
+      const schema = z.object({
+        keyId: z.string().trim().min(10).max(120),
+        keySecret: z.string().trim().min(10).max(180).optional().or(z.literal('')),
+        webhookSecret: z.string().trim().max(180).optional().or(z.literal('')),
+        isSandbox: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: 'Please enter a valid Razorpay Key ID and Key Secret.' });
+        return;
+      }
+
+      const keyId = parsed.data.keyId.trim();
+      if (!keyId.startsWith('rzp_test_') && !keyId.startsWith('rzp_live_')) {
+        res.status(400).json({ error: 'Razorpay Key ID must begin with rzp_test_ or rzp_live_.' });
+        return;
+      }
+
+      const current = resolveRazorpayConfig();
+      const resolvedSecret = parsed.data.keySecret?.trim() || (current.liveConfigured ? current.keySecret : '');
+      if (!resolvedSecret || resolvedSecret === 'sandbox_secret_placeholder') {
+        res.status(400).json({ error: 'Razorpay Key Secret is required to activate live/test checkout.' });
+        return;
+      }
+
+      const resolvedWebhook = parsed.data.webhookSecret?.trim() || current.webhookSecret || '';
+      const isSandbox = parsed.data.isSandbox ?? keyId.startsWith('rzp_test_');
+      const credsEnc = encryptSecret(JSON.stringify({ keyId, keySecret: resolvedSecret }));
+      const webhookEnc = resolvedWebhook ? encryptSecret(resolvedWebhook) : null;
+
+      const existingAcct = db
+        .prepare(`SELECT id FROM restaurant_payment_accounts WHERE restaurant_id = ? AND is_active = 1 LIMIT 1`)
+        .get(DEFAULT_RESTAURANT_ID) as { id: string } | undefined;
+
+      if (existingAcct) {
+        db.prepare(
+          `UPDATE restaurant_payment_accounts
+           SET provider = 'RAZORPAY',
+               merchant_id = ?,
+               credentials_enc = ?,
+               webhook_secret_enc = COALESCE(?, webhook_secret_enc),
+               is_sandbox = ?
+           WHERE id = ?`
+        ).run(keyId, credsEnc, webhookEnc, isSandbox ? 1 : 0, existingAcct.id);
+      } else {
+        db.prepare(
+          `INSERT INTO restaurant_payment_accounts (
+            id, restaurant_id, provider, merchant_id, credentials_enc, webhook_secret_enc, is_sandbox, is_active
+          ) VALUES (?, ?, 'RAZORPAY', ?, ?, ?, ?, 1)`
+        ).run(`payacct_${crypto.randomBytes(6).toString('hex')}`, DEFAULT_RESTAURANT_ID, keyId, credsEnc, webhookEnc, isSandbox ? 1 : 0);
+      }
+
+      writeEleganceAudit({
+        actorUserId: req.authUser!.id,
+        actorRole: req.eleganceRole,
+        action: 'RAZORPAY_GATEWAY_UPDATED',
+        targetType: 'restaurant_payment_accounts',
+        metadata: { keyIdPrefix: keyId.slice(0, 12), isSandbox },
+        req,
+      });
+
+      const updated = resolveRazorpayConfig();
+      res.json({
+        ok: true,
+        liveConfigured: updated.liveConfigured,
+        mode: updated.keyId.startsWith('rzp_live_') ? 'LIVE' : 'TEST',
+        keyIdPrefix: updated.keyId.slice(0, 12),
+      });
+    }
+  );
+
+  app.post('/api/payment/create', async (req, res) => {
     const schema = z.object({
       orderId: z.string(),
-      method: z.enum(['UPI', 'CARD', 'NET_BANKING']).default('UPI'),
+      method: z.enum(['UPI', 'CARD', 'NET_BANKING', 'WALLET', 'RAZORPAY']).default('UPI'),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -861,44 +1088,146 @@ export function registerRestaurantRoutes(app: Express): void {
     }
 
     const order = db
-      .prepare(`SELECT id, order_number, total_paise, payment_status FROM online_orders WHERE id = ? AND restaurant_id = ?`)
+      .prepare(
+        `SELECT id, order_number, total_paise, payment_status, status, order_type,
+                customer_name, customer_email, customer_phone
+         FROM online_orders
+         WHERE id = ? AND restaurant_id = ?`
+      )
       .get(parsed.data.orderId, DEFAULT_RESTAURANT_ID) as
-      | { id: string; order_number: string; total_paise: number; payment_status: string }
+      | {
+          id: string;
+          order_number: string;
+          total_paise: number;
+          payment_status: string;
+          status: string;
+          order_type: string;
+          customer_name: string;
+          customer_email: string | null;
+          customer_phone: string | null;
+        }
       | undefined;
 
     if (!order) {
       res.status(404).json({ error: 'Order not found.' });
       return;
     }
+    if (order.payment_status === 'VERIFIED') {
+      res.status(400).json({ error: 'This order is already paid and verified.' });
+      return;
+    }
+    if (order.status === 'CANCELLED') {
+      res.status(400).json({ error: 'Cannot pay for a cancelled order.' });
+      return;
+    }
+    if (order.total_paise <= 0) {
+      res.status(400).json({ error: 'Invalid payable amount for this order.' });
+      return;
+    }
 
-    const payAcct = db
-      .prepare(`SELECT provider, merchant_id, credentials_enc, is_sandbox FROM restaurant_payment_accounts WHERE restaurant_id = ? AND is_active = 1 LIMIT 1`)
-      .get(DEFAULT_RESTAURANT_ID) as
-      | { provider: string; merchant_id: string; credentials_enc: string; is_sandbox: number }
-      | undefined;
+    const cfg = resolveRazorpayConfig();
+
+    if (cfg.liveConfigured) {
+      try {
+        const basicAuth = Buffer.from(`${cfg.keyId}:${cfg.keySecret}`).toString('base64');
+        const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${basicAuth}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            amount: order.total_paise,
+            currency: 'INR',
+            receipt: order.order_number,
+            notes: {
+              orderId: order.id,
+              orderNumber: order.order_number,
+              orderType: order.order_type,
+            },
+          }),
+        });
+        const rzpJson = (await rzpRes.json().catch(() => ({}))) as {
+          id?: string;
+          error?: { description?: string; reason?: string };
+        };
+
+        if (!rzpRes.ok || !rzpJson.id) {
+          res.status(502).json({
+            error:
+              rzpJson.error?.description ||
+              rzpJson.error?.reason ||
+              'Razorpay gateway could not initialize this payment order. Check your Razorpay API credentials.',
+          });
+          return;
+        }
+
+        const gatewayOrderId = rzpJson.id;
+        db.prepare(
+          `UPDATE online_orders
+           SET gateway_order_id = ?, payment_method = ?, updated_at = datetime('now')
+           WHERE id = ?`
+        ).run(gatewayOrderId, parsed.data.method, order.id);
+
+        res.json({
+          mode: 'razorpay_checkout',
+          orderId: order.id,
+          orderNumber: order.order_number,
+          amountPaise: order.total_paise,
+          currency: 'INR',
+          provider: 'RAZORPAY',
+          keyId: cfg.keyId,
+          merchantId: cfg.keyId,
+          gatewayOrderId,
+          razorpayOrderId: gatewayOrderId,
+          isSandbox: cfg.isSandbox,
+          prefill: {
+            name: order.customer_name,
+            email: order.customer_email || undefined,
+            contact: order.customer_phone || undefined,
+          },
+        });
+        return;
+      } catch (err) {
+        res.status(502).json({
+          error:
+            err instanceof Error
+              ? `Unable to reach Razorpay API: ${err.message}`
+              : 'Unable to reach Razorpay payment gateway.',
+        });
+        return;
+      }
+    }
 
     const gatewayOrderId = `gw_el_${crypto.randomBytes(6).toString('hex')}`;
-    db.prepare(`UPDATE online_orders SET gateway_order_id = ?, payment_method = ?, updated_at = datetime('now') WHERE id = ?`).run(
-      gatewayOrderId,
-      parsed.data.method,
-      order.id
-    );
+    db.prepare(
+      `UPDATE online_orders
+       SET gateway_order_id = ?, payment_method = ?, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(gatewayOrderId, parsed.data.method, order.id);
 
-    const creds = safeJsonParse<{ keySecret?: string }>(decryptSecret(payAcct?.credentials_enc || ''), {});
     const gatewayPaymentId = `pay_el_${crypto.randomBytes(6).toString('hex')}`;
     const sandboxSignature = crypto
-      .createHmac('sha256', creds.keySecret || 'sandbox_secret_placeholder')
+      .createHmac('sha256', cfg.keySecret)
       .update(`${gatewayOrderId}|${gatewayPaymentId}`)
       .digest('hex');
 
     res.json({
+      mode: 'hmac_simulated',
       orderId: order.id,
       orderNumber: order.order_number,
       amountPaise: order.total_paise,
-      provider: payAcct?.provider || 'RAZORPAY',
-      merchantId: payAcct?.merchant_id || 'rzp_test_elegance',
+      currency: 'INR',
+      provider: 'RAZORPAY',
+      keyId: cfg.keyId,
+      merchantId: cfg.keyId,
       gatewayOrderId,
-      isSandbox: Boolean(payAcct?.is_sandbox ?? 1),
+      isSandbox: true,
+      prefill: {
+        name: order.customer_name,
+        email: order.customer_email || undefined,
+        contact: order.customer_phone || undefined,
+      },
       sandboxChallenge: {
         gatewayPaymentId,
         signature: sandboxSignature,
@@ -907,17 +1236,35 @@ export function registerRestaurantRoutes(app: Express): void {
   });
 
   app.post('/api/payment/verify', (req, res) => {
-    const schema = z.object({
-      orderId: z.string(),
-      gatewayOrderId: z.string(),
-      gatewayPaymentId: z.string(),
-      signature: z.string(),
-    });
+    const schema = z
+      .object({
+        orderId: z.string(),
+        gatewayOrderId: z.string().optional(),
+        gatewayPaymentId: z.string().optional(),
+        signature: z.string().optional(),
+        razorpay_order_id: z.string().optional(),
+        razorpay_payment_id: z.string().optional(),
+        razorpay_signature: z.string().optional(),
+      })
+      .refine(
+        (v) =>
+          Boolean(
+            (v.gatewayOrderId || v.razorpay_order_id) &&
+              (v.gatewayPaymentId || v.razorpay_payment_id) &&
+              (v.signature || v.razorpay_signature)
+          ),
+        { message: 'Missing cryptographic payment verification fields.' }
+      );
+
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Missing cryptographic payment verification fields.' });
       return;
     }
+
+    const gwOrderId = (parsed.data.razorpay_order_id || parsed.data.gatewayOrderId || '').trim();
+    const gwPaymentId = (parsed.data.razorpay_payment_id || parsed.data.gatewayPaymentId || '').trim();
+    const gwSignature = (parsed.data.razorpay_signature || parsed.data.signature || '').trim();
 
     const order = db
       .prepare(`SELECT * FROM online_orders WHERE id = ? AND restaurant_id = ?`)
@@ -931,23 +1278,17 @@ export function registerRestaurantRoutes(app: Express): void {
       res.json({ verified: true, order });
       return;
     }
-    if (order.gateway_order_id && order.gateway_order_id !== parsed.data.gatewayOrderId) {
+    if (order.gateway_order_id && order.gateway_order_id !== gwOrderId) {
       res.status(400).json({ error: 'Gateway order mismatch detected.' });
       return;
     }
 
-    const payAcct = db
-      .prepare(`SELECT credentials_enc FROM restaurant_payment_accounts WHERE restaurant_id = ? AND is_active = 1 LIMIT 1`)
-      .get(DEFAULT_RESTAURANT_ID) as { credentials_enc: string } | undefined;
-    const creds = safeJsonParse<{ keySecret?: string }>(decryptSecret(payAcct?.credentials_enc || ''), {});
-
-    const valid = verifyHmacHex(
-      `${parsed.data.gatewayOrderId}|${parsed.data.gatewayPaymentId}`,
-      parsed.data.signature,
-      creds.keySecret || 'sandbox_secret_placeholder'
-    );
+    const cfg = resolveRazorpayConfig();
+    const valid = verifyHmacHex(`${gwOrderId}|${gwPaymentId}`, gwSignature, cfg.keySecret);
     if (!valid) {
-      db.prepare(`UPDATE online_orders SET payment_status = 'FAILED', updated_at = datetime('now') WHERE id = ?`).run(order.id);
+      db.prepare(
+        `UPDATE online_orders SET payment_status = 'FAILED', updated_at = datetime('now') WHERE id = ?`
+      ).run(order.id);
       res.status(400).json({ error: 'Payment signature verification failed. Order remains unpaid.' });
       return;
     }
@@ -958,27 +1299,315 @@ export function registerRestaurantRoutes(app: Express): void {
     );
     timeline.push({
       status: 'ORDER_CONFIRMED',
-      label: 'Payment Verified · Sent to ÉLÉGANCE Kitchen',
+      label: `Payment Verified (${gwPaymentId}) · Sent to ÉLÉGANCE Kitchen`,
       at: new Date().toISOString(),
     });
 
-    db.prepare(
-      `UPDATE online_orders
-       SET payment_status = 'VERIFIED',
-           gateway_payment_id = ?,
-           status = 'ORDER_CONFIRMED',
-           timeline_json = ?,
-           updated_at = datetime('now')
-       WHERE id = ?`
-    ).run(parsed.data.gatewayPaymentId, JSON.stringify(timeline), order.id);
+    const notifId = `notif_${crypto.randomBytes(6).toString('hex')}`;
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE online_orders
+         SET payment_status = 'VERIFIED',
+             gateway_order_id = ?,
+             gateway_payment_id = ?,
+             status = 'ORDER_CONFIRMED',
+             timeline_json = ?,
+             updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(gwOrderId, gwPaymentId, JSON.stringify(timeline), order.id);
+
+      db.prepare(
+        `INSERT INTO owner_notifications (id, restaurant_id, category, title, message, reference_id, severity)
+         VALUES (?, ?, 'PAYMENT', ?, ?, ?, 'INFO')`
+      ).run(
+        notifId,
+        DEFAULT_RESTAURANT_ID,
+        `Payment Verified · ${String(order.order_number)}`,
+        `₹${Math.round(Number(order.total_paise || 0) / 100)} verified via Razorpay (${gwPaymentId}).`,
+        String(order.id)
+      );
+    })();
 
     const updated = db.prepare(`SELECT * FROM online_orders WHERE id = ?`).get(order.id);
     emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'online_order.updated', {
       order: updated,
     });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      id: notifId,
+      category: 'PAYMENT',
+      title: `Payment Verified · ${String(order.order_number)}`,
+    });
 
     res.json({ verified: true, order: updated });
   });
+
+  app.post('/api/payment/fail', (req, res) => {
+    const schema = z.object({
+      orderId: z.string(),
+      reason: z.string().max(240).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Order ID is required.' });
+      return;
+    }
+
+    const order = db
+      .prepare(`SELECT * FROM online_orders WHERE id = ? AND restaurant_id = ?`)
+      .get(parsed.data.orderId, DEFAULT_RESTAURANT_ID) as Record<string, unknown> | undefined;
+    if (!order || order.payment_status === 'VERIFIED') {
+      res.json({ ok: true });
+      return;
+    }
+
+    const timeline = safeJsonParse<Array<{ status: string; label: string; at: string }>>(
+      order.timeline_json as string,
+      []
+    );
+    const reasonText = (parsed.data.reason || 'Payment cancelled by guest').trim();
+    timeline.push({
+      status: String(order.status || 'ORDER_PLACED'),
+      label: `Payment Incomplete (${reasonText}) — Retry Ready`,
+      at: new Date().toISOString(),
+    });
+
+    db.prepare(
+      `UPDATE online_orders
+       SET payment_status = CASE WHEN payment_status = 'VERIFIED' THEN 'VERIFIED' ELSE 'PENDING' END,
+           timeline_json = ?,
+           updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(JSON.stringify(timeline), order.id);
+
+    const updated = db.prepare(`SELECT * FROM online_orders WHERE id = ?`).get(order.id);
+    res.json({ ok: true, order: updated });
+  });
+
+  app.post('/api/payment/submit-utr', (req, res) => {
+    const schema = z.object({
+      orderId: z.string(),
+      utrNumber: z.string().trim().min(10).max(28),
+      payerUpiId: z.string().trim().max(100).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Please enter a valid 12-digit UPI UTR / Transaction Reference after scanning the QR code.',
+      });
+      return;
+    }
+
+    const cleanUtr = parsed.data.utrNumber.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const digitCount = (cleanUtr.match(/\d/g) || []).length;
+    const isAllSameChar = /^(.)\1+$/.test(cleanUtr);
+    const hasLowVariety = new Set(cleanUtr).size < 4;
+    const isTrivialSequence = /^(0123456789|1234567890|9876543210)/.test(cleanUtr);
+    if (
+      cleanUtr.length < 10 ||
+      cleanUtr.length > 20 ||
+      digitCount < 8 ||
+      isAllSameChar ||
+      hasLowVariety ||
+      isTrivialSequence
+    ) {
+      res.status(400).json({
+        error:
+          'Invalid UPI UTR reference. Enter the real 12-digit UTR / Ref No. shown in your Google Pay, PhonePe, or Paytm receipt (test/repeated digits like 888888888888 are not valid).',
+      });
+      return;
+    }
+
+    const order = db
+      .prepare(`SELECT * FROM online_orders WHERE id = ? AND restaurant_id = ?`)
+      .get(parsed.data.orderId, DEFAULT_RESTAURANT_ID) as Record<string, unknown> | undefined;
+
+    if (!order) {
+      res.status(404).json({ error: 'Order record not found.' });
+      return;
+    }
+    if (order.status === 'CANCELLED') {
+      res.status(400).json({ error: 'Cancelled orders cannot accept payment.' });
+      return;
+    }
+    if (order.payment_status === 'VERIFIED') {
+      res.json({ verified: true, awaitingVerification: false, order });
+      return;
+    }
+
+    const timeline = safeJsonParse<Array<{ status: string; label: string; at: string }>>(
+      order.timeline_json as string,
+      []
+    );
+    const utRef = `UTR:${cleanUtr}`;
+    const payerNote = parsed.data.payerUpiId ? ` from ${parsed.data.payerUpiId}` : '';
+    timeline.push({
+      status: String(order.status || 'ORDER_PLACED'),
+      label: `UPI QR Payment Reference ${cleanUtr}${payerNote} submitted · Verifying with Krishna Kumar`,
+      at: new Date().toISOString(),
+    });
+
+    const notifId = `notif_${crypto.randomBytes(6).toString('hex')}`;
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE online_orders
+         SET payment_method = 'UPI',
+             payment_status = 'PENDING',
+             gateway_payment_id = ?,
+             timeline_json = ?,
+             updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(utRef, JSON.stringify(timeline), order.id);
+
+      db.prepare(
+        `INSERT INTO owner_notifications (id, restaurant_id, category, title, message, reference_id, severity)
+         VALUES (?, ?, 'PAYMENT', ?, ?, ?, 'WARNING')`
+      ).run(
+        notifId,
+        DEFAULT_RESTAURANT_ID,
+        `Verify UPI QR Payment · ${String(order.order_number)}`,
+        `Guest submitted UTR ${cleanUtr} for ₹${Math.round(Number(order.total_paise || 0) / 100)}. Open Orders Console to verify & confirm.`,
+        String(order.id)
+      );
+    })();
+
+    const updated = db.prepare(`SELECT * FROM online_orders WHERE id = ?`).get(order.id);
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'online_order.updated', {
+      order: updated,
+    });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      id: notifId,
+      category: 'PAYMENT',
+      title: `Verify UPI QR Payment · ${String(order.order_number)}`,
+    });
+
+    res.json({
+      submitted: true,
+      verified: false,
+      awaitingVerification: true,
+      utrNumber: cleanUtr,
+      order: updated,
+    });
+  });
+
+  app.patch('/api/orders/:id/payment-method', (req, res) => {
+    const schema = z.object({
+      paymentMethod: z.enum(['UPI', 'CARD', 'NET_BANKING', 'WALLET', 'COD', 'PAY_AT_RESTAURANT']),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Valid payment method required.' });
+      return;
+    }
+
+    const order = db
+      .prepare(`SELECT * FROM online_orders WHERE id = ? AND restaurant_id = ?`)
+      .get(req.params.id, DEFAULT_RESTAURANT_ID) as Record<string, unknown> | undefined;
+    if (!order) {
+      res.status(404).json({ error: 'Order not found.' });
+      return;
+    }
+    if (order.status === 'CANCELLED') {
+      res.status(400).json({ error: 'Cancelled orders cannot change payment method.' });
+      return;
+    }
+    if (order.payment_status === 'VERIFIED') {
+      res.status(400).json({ error: 'Paid orders cannot change payment method.' });
+      return;
+    }
+
+    const nextMethod = parsed.data.paymentMethod;
+    const isOffline = nextMethod === 'COD' || nextMethod === 'PAY_AT_RESTAURANT';
+    const nextStatus =
+      isOffline && order.status === 'ORDER_PLACED' ? 'ORDER_CONFIRMED' : String(order.status || 'ORDER_PLACED');
+
+    const timeline = safeJsonParse<Array<{ status: string; label: string; at: string }>>(
+      order.timeline_json as string,
+      []
+    );
+    timeline.push({
+      status: nextStatus,
+      label: `Payment method updated to ${nextMethod.replace(/_/g, ' ')}`,
+      at: new Date().toISOString(),
+    });
+
+    db.prepare(
+      `UPDATE online_orders
+       SET payment_method = ?,
+           status = ?,
+           timeline_json = ?,
+           updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(nextMethod, nextStatus, JSON.stringify(timeline), order.id);
+
+    const updated = db.prepare(`SELECT * FROM online_orders WHERE id = ?`).get(order.id);
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'online_order.updated', {
+      order: updated,
+    });
+    res.json({ ok: true, order: updated });
+  });
+
+  app.post(
+    '/api/admin/restaurant/orders/:id/verify-payment',
+    requireAuth,
+    requireEleganceRole(['SUPER_ADMIN', 'OWNER', 'ADMIN', 'MANAGER']),
+    requireAdminPerm('manage_orders'),
+    (req: EleganceRoleRequest, res) => {
+      const order = db
+        .prepare(`SELECT * FROM online_orders WHERE id = ? AND restaurant_id = ?`)
+        .get(req.params.id, DEFAULT_RESTAURANT_ID) as Record<string, unknown> | undefined;
+
+      if (!order) {
+        res.status(404).json({ error: 'Order not found.' });
+        return;
+      }
+      if (order.status === 'CANCELLED') {
+        res.status(400).json({ error: 'Cannot verify payment for a cancelled order.' });
+        return;
+      }
+
+      const txRef =
+        String(order.gateway_payment_id || '').trim() ||
+        `UPI-VERIFIED-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+      const timeline = safeJsonParse<Array<{ status: string; label: string; at: string }>>(
+        order.timeline_json as string,
+        []
+      );
+      const nextStatus = order.status === 'ORDER_PLACED' ? 'ORDER_CONFIRMED' : String(order.status);
+      timeline.push({
+        status: nextStatus,
+        label: `UPI QR Payment Confirmed (${txRef}) · Order Sent to Kitchen`,
+        at: new Date().toISOString(),
+      });
+
+      db.prepare(
+        `UPDATE online_orders
+         SET payment_status = 'VERIFIED',
+             gateway_payment_id = ?,
+             status = ?,
+             timeline_json = ?,
+             updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(txRef, nextStatus, JSON.stringify(timeline), order.id);
+
+      writeEleganceAudit({
+        actorUserId: req.authUser!.id,
+        actorRole: req.eleganceAdminRole || req.authUser!.role,
+        action: 'ADMIN_UPI_PAYMENT_VERIFIED',
+        targetType: 'online_orders',
+        targetId: String(order.id),
+        metadata: { orderNumber: order.order_number, txRef },
+        req,
+      });
+
+      const updated = db.prepare(`SELECT * FROM online_orders WHERE id = ?`).get(order.id);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'online_order.updated', {
+        order: updated,
+      });
+
+      res.json({ verified: true, order: updated });
+    }
+  );
 
   // 5. Public Order Lookup & Tracking (Across both online_orders & offline orders)
   app.get('/api/orders/:orderNumber', optionalAuth, (req: AuthedRequest, res) => {
@@ -1212,22 +1841,38 @@ export function registerRestaurantRoutes(app: Express): void {
     }
 
     const revId = `rev_${crypto.randomBytes(6).toString('hex')}`;
-    db.prepare(
-      `INSERT INTO reviews (id, restaurant_id, reviewer_name, dish_name, rating, food_rating, service_rating, comment, is_featured, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'PUBLISHED')`
-    ).run(
-      revId,
-      DEFAULT_RESTAURANT_ID,
-      parsed.data.reviewerName.trim(),
-      parsed.data.dishName?.trim() || 'Dining Experience',
-      parsed.data.rating,
-      parsed.data.foodRating || parsed.data.rating,
-      parsed.data.serviceRating || parsed.data.rating,
-      parsed.data.comment.trim()
-    );
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO reviews (id, restaurant_id, reviewer_name, dish_name, rating, food_rating, service_rating, comment, is_featured, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'PUBLISHED')`
+      ).run(
+        revId,
+        DEFAULT_RESTAURANT_ID,
+        parsed.data.reviewerName.trim(),
+        parsed.data.dishName?.trim() || 'Dining Experience',
+        parsed.data.rating,
+        parsed.data.foodRating || parsed.data.rating,
+        parsed.data.serviceRating || parsed.data.rating,
+        parsed.data.comment.trim()
+      );
+      db.prepare(
+        `INSERT INTO owner_notifications (id, restaurant_id, category, title, message, reference_id, severity)
+         VALUES (?, ?, 'REVIEW', ?, ?, ?, ?)`
+      ).run(
+        `notif_${crypto.randomBytes(6).toString('hex')}`,
+        DEFAULT_RESTAURANT_ID,
+        `New ${parsed.data.rating}★ Guest Review`,
+        `${parsed.data.reviewerName.trim()} reviewed ${parsed.data.dishName?.trim() || 'Dining Experience'}.`,
+        revId,
+        parsed.data.rating <= 2 ? 'WARNING' : 'INFO'
+      );
+    })();
     const created = db.prepare(`SELECT * FROM reviews WHERE id = ?`).get(revId);
     emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'review.updated', {
       review: created,
+    });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      title: `New ${parsed.data.rating}★ Guest Review`,
     });
     res.status(201).json({ review: created });
   });
@@ -1240,11 +1885,24 @@ export function registerRestaurantRoutes(app: Express): void {
       return;
     }
     const email = parsed.data.email.trim().toLowerCase();
-    db.prepare(
-      `INSERT INTO newsletter_subscribers (id, email, status)
-       VALUES (?, ?, 'ACTIVE')
-       ON CONFLICT(email) DO UPDATE SET status = 'ACTIVE'`
-    ).run(`sub_${crypto.randomBytes(6).toString('hex')}`, email);
+    const subId = `sub_${crypto.randomBytes(6).toString('hex')}`;
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO newsletter_subscribers (id, email, status)
+         VALUES (?, ?, 'ACTIVE')
+         ON CONFLICT(email) DO UPDATE SET status = 'ACTIVE'`
+      ).run(subId, email);
+
+      db.prepare(
+        `INSERT INTO owner_notifications (id, restaurant_id, category, title, message, reference_id, severity)
+         VALUES (?, ?, 'SYSTEM', 'New Newsletter Subscriber', ?, ?, 'INFO')`
+      ).run(`notif_${crypto.randomBytes(6).toString('hex')}`, DEFAULT_RESTAURANT_ID, `${email} subscribed to seasonal tasting invitations.`, subId);
+    })();
+
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'newsletter.updated', { email });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      title: 'New Newsletter Subscriber',
+    });
 
     res.status(201).json({ ok: true, message: 'Welcome to ÉLÉGANCE. Seasonal chef tasting notes will arrive in your inbox.' });
   });
@@ -1348,7 +2006,7 @@ export function registerRestaurantRoutes(app: Express): void {
       phone: z.string().min(8).max(20),
       addressLine: z.string().min(6).max(240),
       landmark: z.string().max(120).optional(),
-      city: z.string().min(2).max(60).default('Mumbai'),
+      city: z.string().min(2).max(60).default('Mathura'),
       postalCode: z.string().max(16).optional(),
     });
     const parsed = schema.safeParse(req.body);
@@ -1713,6 +2371,13 @@ export function registerRestaurantRoutes(app: Express): void {
         return;
       }
       const d = parsed.data;
+      const validCat = db
+        .prepare(`SELECT id FROM menu_categories WHERE id = ? AND restaurant_id = ?`)
+        .get(d.categoryId, DEFAULT_RESTAURANT_ID);
+      if (!validCat) {
+        res.status(400).json({ error: 'Selected menu category was not found.' });
+        return;
+      }
       const safeImg = sanitizeAssetUrl(d.imageUrl) || '/src/assets/images/dish_paneer_tikka_1795843356754.jpg';
       const id = `item_el_${crypto.randomBytes(6).toString('hex')}`;
       const effectiveAvail = d.stockQty === 0 ? 0 : d.isAvailable ? 1 : 0;
@@ -1784,6 +2449,15 @@ export function registerRestaurantRoutes(app: Express): void {
       }
 
       const b = req.body as Record<string, unknown>;
+      if (typeof b.categoryId === 'string') {
+        const validCat = db
+          .prepare(`SELECT id FROM menu_categories WHERE id = ? AND restaurant_id = ?`)
+          .get(b.categoryId, DEFAULT_RESTAURANT_ID);
+        if (!validCat) {
+          res.status(400).json({ error: 'Selected menu category was not found.' });
+          return;
+        }
+      }
       const pricePaise = typeof b.priceInr === 'number' ? Math.round(b.priceInr * 100) : Number(existing.price_paise);
       const nextImg = typeof b.imageUrl === 'string' ? sanitizeAssetUrl(b.imageUrl) || existing.image_url : existing.image_url;
       const nextStockQty =
@@ -1927,7 +2601,11 @@ export function registerRestaurantRoutes(app: Express): void {
         parsed.data.sortOrder,
         parsed.data.isActive ? 1 : 0
       );
-      res.status(201).json({ category: db.prepare(`SELECT * FROM menu_categories WHERE id = ?`).get(id) });
+      const createdCat = db.prepare(`SELECT * FROM menu_categories WHERE id = ?`).get(id);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'menu.updated', {
+        category: createdCat,
+      });
+      res.status(201).json({ category: createdCat });
     }
   );
 
@@ -1968,7 +2646,11 @@ export function registerRestaurantRoutes(app: Express): void {
         req.params.id,
         DEFAULT_RESTAURANT_ID
       );
-      res.json({ category: db.prepare(`SELECT * FROM menu_categories WHERE id = ?`).get(req.params.id) });
+      const updatedCat = db.prepare(`SELECT * FROM menu_categories WHERE id = ?`).get(req.params.id);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'menu.updated', {
+        category: updatedCat,
+      });
+      res.json({ category: updatedCat });
     }
   );
 
@@ -1988,6 +2670,9 @@ export function registerRestaurantRoutes(app: Express): void {
         return;
       }
       db.prepare(`DELETE FROM menu_categories WHERE id = ? AND restaurant_id = ?`).run(req.params.id, DEFAULT_RESTAURANT_ID);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'menu.updated', {
+        deletedCategoryId: req.params.id,
+      });
       res.json({ ok: true });
     }
   );
@@ -2283,7 +2968,11 @@ export function registerRestaurantRoutes(app: Express): void {
         d.startsAt || null,
         d.expiresAt || null
       );
-      res.status(201).json({ coupon: db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(id) });
+      const createdCoupon = db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(id);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'offers.updated', {
+        coupon: createdCoupon,
+      });
+      res.status(201).json({ coupon: createdCoupon });
     }
   );
 
@@ -2310,34 +2999,57 @@ export function registerRestaurantRoutes(app: Express): void {
             : Math.min(80, Math.round(b.discountValue))
           : Number(existing.discount_value);
 
+      const nextMaxDiscountPaise =
+        b.maxDiscountInr === null || b.maxDiscountInr === ''
+          ? null
+          : typeof b.maxDiscountInr === 'number'
+          ? Math.max(0, Math.round(b.maxDiscountInr * 100))
+          : (existing.max_discount_paise as number | null);
+      const nextUsageLimit =
+        b.usageLimit === null || b.usageLimit === ''
+          ? null
+          : typeof b.usageLimit === 'number'
+          ? Math.max(1, Math.round(b.usageLimit))
+          : (existing.usage_limit as number | null);
+      const nextExpiresAt =
+        b.expiresAt === null || b.expiresAt === ''
+          ? null
+          : typeof b.expiresAt === 'string'
+          ? b.expiresAt.trim()
+          : (existing.expires_at as string | null);
+
       db.prepare(
         `UPDATE coupons
          SET code = COALESCE(?, code),
-             title = COALESCE(?, title),
-             description = COALESCE(?, description),
+             title = ?,
+             description = ?,
              discount_type = ?,
              discount_value = ?,
              min_order_paise = COALESCE(?, min_order_paise),
-             max_discount_paise = COALESCE(?, max_discount_paise),
-             usage_limit = COALESCE(?, usage_limit),
-             expires_at = COALESCE(?, expires_at),
+             max_discount_paise = ?,
+             usage_limit = ?,
+             expires_at = ?,
              is_active = COALESCE(?, is_active)
          WHERE id = ? AND restaurant_id = ?`
       ).run(
         typeof b.code === 'string' && b.code.trim() ? b.code.trim().toUpperCase() : null,
-        typeof b.title === 'string' ? b.title.trim() : null,
-        typeof b.description === 'string' ? b.description.trim() : null,
+        typeof b.title === 'string' ? b.title.trim() || null : (existing.title as string | null),
+        typeof b.description === 'string' ? b.description.trim() || null : (existing.description as string | null),
         nextType,
         nextVal,
         typeof b.minOrderInr === 'number' ? Math.round(b.minOrderInr * 100) : null,
-        typeof b.maxDiscountInr === 'number' ? Math.round(b.maxDiscountInr * 100) : null,
-        typeof b.usageLimit === 'number' ? Math.max(1, Math.round(b.usageLimit)) : null,
-        typeof b.expiresAt === 'string' ? b.expiresAt : null,
+        nextMaxDiscountPaise,
+        nextUsageLimit,
+        nextExpiresAt,
         typeof b.isActive === 'boolean' ? (b.isActive ? 1 : 0) : null,
         req.params.id,
         DEFAULT_RESTAURANT_ID
       );
-      res.json({ coupon: db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(req.params.id) });
+      const updatedCoupon = db.prepare(`SELECT * FROM coupons WHERE id = ?`).get(req.params.id);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'offers.updated', {
+        coupon: updatedCoupon,
+      });
+      res.json({ coupon: updatedCoupon });
     }
   );
 
@@ -2348,6 +3060,9 @@ export function registerRestaurantRoutes(app: Express): void {
     requireAdminPerm('manage_coupons'),
     (req, res) => {
       db.prepare(`DELETE FROM coupons WHERE id = ? AND restaurant_id = ?`).run(req.params.id, DEFAULT_RESTAURANT_ID);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'offers.updated', {
+        deletedCouponId: req.params.id,
+      });
       res.json({ ok: true });
     }
   );
@@ -2488,7 +3203,11 @@ export function registerRestaurantRoutes(app: Express): void {
         typeof b.maxGuestsPerSlot === 'number' ? Math.round(b.maxGuestsPerSlot) : null,
         DEFAULT_RESTAURANT_ID
       );
-      res.json({ settings: db.prepare(`SELECT * FROM website_settings WHERE restaurant_id = ?`).get(DEFAULT_RESTAURANT_ID) });
+      const updatedSettings = db.prepare(`SELECT * FROM website_settings WHERE restaurant_id = ?`).get(DEFAULT_RESTAURANT_ID);
+      emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'website.updated', {
+        settings: updatedSettings,
+      });
+      res.json({ settings: updatedSettings });
     }
   );
 
@@ -2502,7 +3221,10 @@ export function registerRestaurantRoutes(app: Express): void {
 
     const schema = z.object({
       customerName: z.string().min(2).max(90).optional(),
+      name: z.string().min(2).max(90).optional(),
       customerPhone: z.string().max(25).optional(),
+      phone: z.string().max(25).optional(),
+      email: z.string().email().max(120).optional().or(z.literal('')),
       type: z.enum(['REQUEST', 'COMPLAINT']).default('REQUEST'),
       subject: z.string().min(3).max(120),
       message: z.string().min(6).max(600),
@@ -2514,9 +3236,22 @@ export function registerRestaurantRoutes(app: Express): void {
       return;
     }
 
-    const name = req.authUser?.full_name || parsed.data.customerName?.trim() || 'Guest Diner';
-    const phone = req.authUser?.phone || parsed.data.customerPhone?.trim() || null;
+    const name =
+      req.authUser?.full_name ||
+      parsed.data.customerName?.trim() ||
+      parsed.data.name?.trim() ||
+      'Guest Diner';
+    const phone =
+      req.authUser?.phone ||
+      parsed.data.customerPhone?.trim() ||
+      parsed.data.phone?.trim() ||
+      null;
+    const email = req.authUser?.email || parsed.data.email?.trim() || null;
+    const trimmedMessage = email
+      ? `${parsed.data.message.trim()}\n[Guest Email: ${email}]`.slice(0, 600)
+      : parsed.data.message.trim();
     const id = `creq_${crypto.randomBytes(6).toString('hex')}`;
+    const notifId = `notif_${crypto.randomBytes(6).toString('hex')}`;
 
     db.transaction(() => {
       db.prepare(
@@ -2531,7 +3266,7 @@ export function registerRestaurantRoutes(app: Express): void {
         phone,
         parsed.data.type,
         parsed.data.subject.trim(),
-        parsed.data.message.trim(),
+        trimmedMessage,
         parsed.data.orderNumber?.trim() || null
       );
 
@@ -2539,7 +3274,7 @@ export function registerRestaurantRoutes(app: Express): void {
         `INSERT INTO owner_notifications (id, restaurant_id, category, title, message, reference_id, severity)
          VALUES (?, ?, 'ORDER', ?, ?, ?, ?)`
       ).run(
-        `notif_${crypto.randomBytes(6).toString('hex')}`,
+        notifId,
         DEFAULT_RESTAURANT_ID,
         `Online Support: ${parsed.data.subject.trim()}`,
         `${name} submitted a ${parsed.data.type.toLowerCase()} inquiry.`,
@@ -2552,7 +3287,15 @@ export function registerRestaurantRoutes(app: Express): void {
     emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'customer_request.updated', {
       request: createdReq,
     });
-    res.status(201).json({ request: createdReq });
+    emitRealtimeEvent(DEFAULT_RESTAURANT_ID, `rest:${DEFAULT_RESTAURANT_ID}:all`, 'notification.created', {
+      id: notifId,
+      category: 'ORDER',
+      title: `Online Support: ${parsed.data.subject.trim()}`,
+    });
+    res.status(201).json({
+      request: createdReq,
+      message: 'Thank you. Our duty concierge has received your inquiry and will respond shortly.',
+    });
   });
 
   // Sales CSV Report Export (Unified Online + Offline Orders with Source, Type & CSV Injection Defense)
@@ -2672,9 +3415,9 @@ export function registerRestaurantRoutes(app: Express): void {
           legalName: legal?.legal_name || 'ÉLÉGANCE Hospitality Pvt. Ltd.',
           gstin: legal?.gstin || '27AABCR1234F1Z5',
           fssai: legal?.fssai_license || '11524001000482',
-          address: ws?.address || legal?.address || 'Level 2, Bandra Kurla Complex, Mumbai 400051',
-          phone: ws?.phone || '+91 22 4000 1122',
-          email: ws?.email || 'concierge@elegancerestaurant.in',
+          address: ws?.address || legal?.address || '7km Stone, NH-19, Mathura-Delhi Road, P.O. Chaumuhan, Mathura, Uttar Pradesh 281406',
+          phone: ws?.phone || '+91 96935 33817',
+          email: ws?.email || 'kumark04906@gmail.com',
           orderNumber: order.order_number,
           orderType: order.order_type,
           orderSource: order.order_source,

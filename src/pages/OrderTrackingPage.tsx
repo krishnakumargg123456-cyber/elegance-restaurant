@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
+  CreditCard,
   Flame,
   PackageCheck,
   RefreshCw,
@@ -15,7 +16,14 @@ import {
 import { useCart } from '../components/CartContext';
 import { EleganceFooter } from '../components/elegance/EleganceFooter';
 import { EleganceHeader } from '../components/elegance/EleganceHeader';
+import { LuxuryPaymentGatewayModal } from '../components/elegance/LuxuryPaymentGatewayModal';
 import { apiRequest } from '../lib/api';
+import {
+  openRazorpayModal,
+  recordGatewayPaymentFailure,
+  verifyGatewayPaymentOnServer,
+  type PaymentCreateResponse,
+} from '../lib/razorpay';
 import { formatInr, type OnlineOrderRecord } from '../types/elegance';
 import type { UserProfile } from '../types/sanju';
 
@@ -63,7 +71,59 @@ export function OrderTrackingPage({
   const [order, setOrder] = useState<OnlineOrderRecord | null>(null);
   const [recentOrders, setRecentOrders] = useState<OnlineOrderRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const [payingNow, setPayingNow] = useState(false);
+  const [paymentModalData, setPaymentModalData] = useState<PaymentCreateResponse | null>(null);
+  const [paymentModalMethod, setPaymentModalMethod] = useState<'UPI' | 'CARD' | 'NET_BANKING' | 'WALLET'>('UPI');
   const [error, setError] = useState('');
+
+  async function handleCompletePendingPayment() {
+    if (!order) return;
+    setError('');
+    setPayingNow(true);
+    try {
+      const method = (['UPI', 'CARD', 'NET_BANKING', 'WALLET'].includes(order.payment_method)
+        ? order.payment_method
+        : 'UPI') as 'UPI' | 'CARD' | 'NET_BANKING' | 'WALLET';
+      const initPay = await apiRequest<PaymentCreateResponse>('/api/payment/create', {
+        method: 'POST',
+        body: { orderId: order.id, method },
+      });
+
+      if (initPay.mode === 'razorpay_checkout' && initPay.razorpayOrderId) {
+        await openRazorpayModal({
+          payment: initPay,
+          preferredMethod: method,
+          onSuccess: async (rzpResp) => {
+            await verifyGatewayPaymentOnServer({
+              orderId: initPay.orderId,
+              gatewayOrderId: rzpResp.razorpay_order_id,
+              gatewayPaymentId: rzpResp.razorpay_payment_id,
+              signature: rzpResp.razorpay_signature,
+            });
+            await lookupOrder(order.order_number);
+          },
+          onFailure: (reason) => {
+            recordGatewayPaymentFailure({
+              orderId: initPay.orderId,
+              gatewayOrderId: initPay.gatewayOrderId,
+              reason,
+            });
+            setError(reason);
+          },
+          onDismiss: () => {
+            setError('Payment window dismissed — click Pay Now when ready.');
+          },
+        });
+      } else {
+        setPaymentModalMethod(method);
+        setPaymentModalData(initPay);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to complete payment.');
+    } finally {
+      setPayingNow(false);
+    }
+  }
 
   async function lookupOrder(codeToLoad: string, last4 = phoneLast4) {
     const cleaned = codeToLoad.trim();
@@ -241,13 +301,35 @@ export function OrderTrackingPage({
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => onNavigate(`/order-confirmation/${encodeURIComponent(order.order_number)}`)}
-                  className="rounded-full border border-[#2B1710]/20 bg-[#FAF5ED] px-4 py-2 text-xs font-semibold text-[#2B1710] hover:border-[#B4532A] cursor-pointer"
-                >
-                  Receipt
-                </button>
+                {order.status !== 'CANCELLED' &&
+                  order.payment_status !== 'VERIFIED' &&
+                  !['COD', 'PAY_AT_RESTAURANT', 'CASH'].includes(order.payment_method) && (
+                    <button
+                      type="button"
+                      disabled={payingNow}
+                      onClick={handleCompletePendingPayment}
+                      className="inline-flex items-center gap-1.5 rounded-full bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 cursor-pointer disabled:opacity-60"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" />
+                      <span>
+                        {payingNow
+                          ? 'Opening Payment...'
+                          : order.gateway_payment_id?.startsWith('UTR:')
+                            ? 'QR Payment Pending · Update UTR'
+                            : `Pay Now · ${formatInr(order.total_paise)}`}
+                      </span>
+                    </button>
+                  )}
+                {(order.payment_status === 'VERIFIED' ||
+                  ['COD', 'PAY_AT_RESTAURANT', 'CASH'].includes(order.payment_method)) && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(`/order-confirmation/${encodeURIComponent(order.order_number)}`)}
+                    className="rounded-full border border-[#2B1710]/20 bg-[#FAF5ED] px-4 py-2 text-xs font-semibold text-[#2B1710] hover:border-[#B4532A] cursor-pointer"
+                  >
+                    Receipt
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => lookupOrder(order.order_number)}
@@ -442,6 +524,19 @@ export function OrderTrackingPage({
           </section>
         )}
       </main>
+
+      <LuxuryPaymentGatewayModal
+        payment={paymentModalData}
+        initialMethod={paymentModalMethod}
+        onSuccess={async (orderNum) => {
+          setPaymentModalData(null);
+          await lookupOrder(orderNum);
+        }}
+        onClose={(reason) => {
+          setPaymentModalData(null);
+          if (reason) setError(reason);
+        }}
+      />
 
       <EleganceFooter onNavigate={onNavigate} />
     </div>

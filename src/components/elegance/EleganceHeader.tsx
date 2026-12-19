@@ -26,6 +26,7 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { UserProfile } from '../../types/sanju';
 import { useCart } from '../CartContext';
+import { needsCustomerAuthOrProfile } from '../../lib/authContext';
 
 type DropdownKey = 'about' | 'menu' | 'explore' | null;
 
@@ -138,7 +139,7 @@ const MORE_ITEMS: DropdownItem[] = [
   },
   {
     label: 'Location',
-    desc: 'Bandra Kurla Complex, Mumbai · Valet hours',
+    desc: 'NH-19, Chaumuhan, Mathura · 281406',
     path: '/contact#location',
     icon: <MapPin className="h-4 w-4" />,
   },
@@ -445,15 +446,27 @@ export function EleganceHeader({
             onClick={() => go(accountTarget)}
             aria-label={user ? `Account (${user.full_name})` : 'Sign In or Account'}
             title={user ? user.full_name : 'Account'}
-            className={`hidden md:inline-flex h-9 w-9 items-center justify-center rounded-full border transition-all duration-200 cursor-pointer ${iconBtnClass}`}
+            className={`hidden md:inline-flex h-9 w-9 items-center justify-center rounded-full border overflow-hidden transition-all duration-200 cursor-pointer ${iconBtnClass}`}
           >
-            <User className="h-4 w-4" />
+            {user?.avatarUrl ? (
+              <img
+                src={user.avatarUrl}
+                alt={user.full_name}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <User className="h-4 w-4" />
+            )}
           </button>
 
           <button
             type="button"
             onClick={() => {
               setOpenDropdown(null);
+              if (needsCustomerAuthOrProfile(user)) {
+                go('/cart');
+                return;
+              }
               setCartOpen(true);
             }}
             aria-label={`Open shopping bag (${totalCount} items)`}

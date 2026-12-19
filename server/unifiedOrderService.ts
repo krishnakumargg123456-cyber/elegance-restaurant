@@ -41,6 +41,7 @@ export interface UnifiedOrderRecord {
   total_paise: number;
   payment_method: string;
   payment_status: string;
+  gateway_payment_id: string | null;
   status: string;
   raw_status: string;
   rejection_reason: string | null;
@@ -276,6 +277,7 @@ export function listUnifiedOrders(
       total_paise: Number(r.total_paise || 0),
       payment_method: String(r.payment_method || 'UPI'),
       payment_status: String(r.payment_status || 'PENDING'),
+      gateway_payment_id: r.gateway_payment_id ? String(r.gateway_payment_id) : null,
       status: String(r.status || 'ORDER_PLACED'),
       raw_status: String(r.status || 'ORDER_PLACED'),
       rejection_reason: r.rejection_reason ? String(r.rejection_reason) : null,
@@ -356,6 +358,7 @@ export function listUnifiedOrders(
       total_paise: Number(r.total_paise || 0),
       payment_method: payMethod,
       payment_status: paymentStatus,
+      gateway_payment_id: null,
       status: normalizeOfflineStatus(String(r.status || 'CREATED')),
       raw_status: String(r.status || 'CREATED'),
       rejection_reason: r.rejection_reason ? String(r.rejection_reason) : null,

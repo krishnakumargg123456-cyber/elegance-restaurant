@@ -1,17 +1,20 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
   BadgeCheck,
+  Camera,
   Check,
   CircleCheck,
   Crown,
   KeyRound,
+  Link2,
   LockKeyhole,
   Mail,
   MapPin,
   Phone,
   ShieldCheck,
+  Upload,
   UserRound,
   UtensilsCrossed,
 } from 'lucide-react';
@@ -30,6 +33,11 @@ import {
   SafeBrandImage,
 } from '../components/auth/EleganceAuthPrimitives';
 import { apiRequest, clearAuthToken, setAuthToken } from '../lib/api';
+import {
+  AVATAR_PRESETS,
+  isPresetAvatarUrl,
+  resizeImageFileToAvatarDataUrl,
+} from '../lib/avatarUpload';
 import type { UserProfile } from '../types/sanju';
 
 export type EleganceAuthView =
@@ -48,21 +56,20 @@ interface OwnerStatusResponse {
   clerkPublishableKey?: string;
 }
 
-const CUISINE_OPTIONS = [
-  'Indian',
-  'Chinese',
-  'Italian',
-  'Continental',
-  'Mexican',
-  'Desserts',
-  'Beverages',
+const CUISINE_CARDS = [
+  { name: 'Indian', note: 'Tandoor & Dum' },
+  { name: 'Italian', note: 'Wood-Fired' },
+  { name: 'Chinese', note: 'High-Flame Wok' },
+  { name: 'Continental', note: 'Modern Grill' },
+  { name: 'Mexican', note: 'Artisan Masa' },
+  { name: 'Desserts', note: 'Patisserie' },
+  { name: 'Beverages', note: 'Botanical Bar' },
 ];
 
-const AVATAR_PRESETS = [
-  { label: 'Executive Portrait', url: '/src/assets/images/chef_arjun_kapoor_portrait_1797187276535.jpg' },
-  { label: 'Atelier Portrait', url: '/src/assets/images/chef_meera_desai_portrait_1797187277150.jpg' },
-  { label: 'Candlelight Dining', url: '/src/assets/images/elegance_private_dining_interior_1797187275642.jpg' },
-  { label: 'Saffron Signature', url: '/src/assets/images/dish_saffron_mocktail_beverage_1797187276743.jpg' },
+const QUICK_DELIVERY_AREAS = [
+  '7km Stone, NH-19, Chaumuhan, Mathura 281406',
+  'Chhatikara Road, Vrindavan, Mathura 281121',
+  'Krishna Nagar, Mathura, Uttar Pradesh 281004',
 ];
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -234,6 +241,16 @@ export function EleganceAuthPages({
   const [profAddress, setProfAddress] = useState(user?.defaultAddress || '');
   const [profCuisine, setProfCuisine] = useState(user?.preferredCuisine || 'Indian');
   const [profAvatar, setProfAvatar] = useState(user?.avatarUrl || AVATAR_PRESETS[0].url);
+  const [customAvatarUrl, setCustomAvatarUrl] = useState<string | null>(() => {
+    if (user?.avatarUrl && !isPresetAvatarUrl(user.avatarUrl)) {
+      return user.avatarUrl;
+    }
+    return null;
+  });
+  const [showPhotoUrlInput, setShowPhotoUrlInput] = useState(false);
+  const [photoUrlDraft, setPhotoUrlDraft] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Staff Invitation Activation state
   const [inviteToken, setInviteToken] = useState(initialToken);
@@ -264,7 +281,14 @@ export function EleganceAuthPages({
       setProfPhone((prev) => prev || user.phone || '');
       setProfAddress((prev) => prev || user.defaultAddress || '');
       setProfCuisine((prev) => user.preferredCuisine || prev || 'Indian');
-      setProfAvatar((prev) => user.avatarUrl || prev || AVATAR_PRESETS[0].url);
+      if (user.avatarUrl) {
+        setProfAvatar(user.avatarUrl);
+        if (!isPresetAvatarUrl(user.avatarUrl)) {
+          setCustomAvatarUrl(user.avatarUrl);
+        }
+      } else {
+        setProfAvatar((prev) => prev || AVATAR_PRESETS[0].url);
+      }
       setVerifyEmailHint((prev) => prev || user.email || '');
     }
   }, [user]);
@@ -308,10 +332,37 @@ export function EleganceAuthPages({
   const regPwdMatch =
     regConfirmPassword.length >= 8 && regConfirmPassword === regPassword;
 
+  function getSafeNextPath(): string {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    const raw = (params.get('next') || '').trim();
+    if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '';
+    if (['/login', '/register', '/signup', '/profile-setup', '/verify-email'].some((p) => raw === p || raw.startsWith(`${p}?`))) {
+      return '';
+    }
+    return raw;
+  }
+
+  function buildAuthRouteWithNext(basePath: string): string {
+    const nextPath = getSafeNextPath();
+    if (!nextPath) return basePath;
+    const sep = basePath.includes('?') ? '&' : '?';
+    return `${basePath}${sep}next=${encodeURIComponent(nextPath)}`;
+  }
+
   function handleSignedInRedirect(loggedUser: UserProfile, notice?: string) {
     onUserChange(loggedUser);
     if (notice) setInfo(notice);
-    const target = loggedUser.redirectTo || '/dashboard';
+    const nextPath = getSafeNextPath();
+    if (loggedUser.role === 'CUSTOMER' && loggedUser.profileCompleted === false) {
+      setProfName((prev) => prev || loggedUser.full_name || '');
+      setProfPhone((prev) => prev || loggedUser.phone || '');
+      setInfo('Welcome! Complete your dining profile to continue.');
+      setActiveView('profile-setup');
+      onNavigate(buildAuthRouteWithNext('/profile-setup'));
+      return;
+    }
+    const target = nextPath || loggedUser.redirectTo || '/dashboard';
     onNavigate(target);
   }
 
@@ -463,8 +514,11 @@ export function EleganceAuthPages({
         setRegisteredVerifyToken(res.sandboxVerificationToken);
         setVerifyTokenInput(res.sandboxVerificationToken);
       }
-      setInfo('Your account is created. Confirm your email to complete setup.');
-      setActiveView('verify-email');
+      setProfName(res.user.full_name || regName.trim());
+      setProfPhone(res.user.phone || regPhone.trim());
+      setInfo('Account created! Now complete your dining profile to continue.');
+      setActiveView('profile-setup');
+      onNavigate(buildAuthRouteWithNext('/profile-setup'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed.');
     } finally {
@@ -581,6 +635,39 @@ export function EleganceAuthPages({
     }
   }
 
+  async function handleAvatarFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError('');
+    setUploadingPhoto(true);
+    try {
+      const dataUrl = await resizeImageFileToAvatarDataUrl(file);
+      setCustomAvatarUrl(dataUrl);
+      setProfAvatar(dataUrl);
+      setInfo('Your photo is ready — click Save Profile to apply.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not process selected photo.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  }
+
+  function applyCustomPhotoUrl() {
+    const trimmed = photoUrlDraft.trim();
+    if (!trimmed) return;
+    if (!/^https?:\/\/.+/i.test(trimmed) && !trimmed.startsWith('/')) {
+      setError('Please enter a valid image URL starting with https:// or http://');
+      return;
+    }
+    setError('');
+    setCustomAvatarUrl(trimmed);
+    setProfAvatar(trimmed);
+    setPhotoUrlDraft('');
+    setShowPhotoUrlInput(false);
+    setInfo('Custom photo URL selected.');
+  }
+
   async function handleProfileSetupSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError('');
@@ -671,7 +758,7 @@ export function EleganceAuthPages({
     setInfo('');
     setMfaRequired(false);
     setActiveView(nextView);
-    if (routePath) onNavigate(routePath);
+    if (routePath) onNavigate(buildAuthRouteWithNext(routePath));
   };
 
   const editorial = useMemo(() => EDITORIAL_BY_VIEW[activeView], [activeView]);
@@ -687,6 +774,13 @@ export function EleganceAuthPages({
     >
       <LuxuryAuthAlert type="error" message={error} />
       <LuxuryAuthAlert type="success" message={info} />
+      {getSafeNextPath() && !error && !info && (activeView === 'login' || activeView === 'register' || activeView === 'profile-setup') && (
+        <div className="mb-4 rounded-xl border border-[#C6A15B]/45 bg-[#FAF5ED] px-4 py-2.5 text-xs text-[#2B1710]">
+          {activeView === 'profile-setup'
+            ? 'Complete your dining profile below to unlock your requested page.'
+            : 'Sign in or create your guest account & profile to continue to your requested feature.'}
+        </div>
+      )}
 
       {/* VIEW 1: LOGIN */}
       {activeView === 'login' && (
@@ -1456,7 +1550,7 @@ export function EleganceAuthPages({
                 </button>
                 <button
                   type="button"
-                  onClick={() => onNavigate(user.redirectTo || '/dashboard')}
+                  onClick={() => handleSignedInRedirect(user)}
                   className="inline-flex h-11 items-center justify-center gap-1.5 rounded-xl bg-[#111111] px-4 text-xs font-medium text-[#F8F5EF] hover:bg-[#171713] transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>Continue to Account</span>
@@ -1469,152 +1563,336 @@ export function EleganceAuthPages({
       )}
 
       {/* VIEW 5: COMPLETE PROFILE */}
-      {activeView === 'profile-setup' && (
-        <div className="space-y-5">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-[0.22em] text-[#C6A15B]">
-              Personal Hospitality
-            </p>
-            <h1 className="font-luxury text-3xl sm:text-[34px] font-semibold text-[#111111] mt-1.5 [text-wrap:balance]">
-              Make It Personal
-            </h1>
-            <p className="text-sm text-[#8A867D] mt-1.5 leading-relaxed">
-              Tell us a little about yourself to make every visit more enjoyable.
-            </p>
-          </div>
+      {activeView === 'profile-setup' && (() => {
+        const nextDest = getSafeNextPath();
+        const initials = (profName || user?.full_name || 'Guest')
+          .trim()
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((w) => w[0]?.toUpperCase() || '')
+          .join('');
+        const avatarChoices = [
+          ...(customAvatarUrl
+            ? [
+                {
+                  label: customAvatarUrl.startsWith('data:') ? 'Your Photo' : 'Custom / Google',
+                  url: customAvatarUrl,
+                },
+              ]
+            : []),
+          ...AVATAR_PRESETS,
+        ];
+        const cleanPhoneDigits = profPhone.trim().replace(/\D/g, '');
+        const phoneState: 'idle' | 'valid' | 'error' =
+          profPhone.trim().length === 0
+            ? 'idle'
+            : cleanPhoneDigits.length >= 8
+              ? 'valid'
+              : 'error';
+        const ctaText = nextDest
+          ? `Save Profile & Continue`
+          : `Save Profile & Enter Dining`;
 
-          {!user ? (
-            <div className="pt-4 border-t border-[#E7E0D3] space-y-4">
-              <p className="text-sm text-[#8A867D] leading-relaxed">
-                Sign in to personalize your profile image, preferred cuisine, and delivery address.
+        return (
+          <div className="space-y-5">
+            <div className="border-b border-[#2B1710]/10 pb-4">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[#B4532A]">
+                Personal Hospitality · Member Pass
               </p>
-              <LuxuryPrimaryButton
-                type="button"
-                onClick={() => switchRoute('login', '/login')}
-                label="Sign In to Continue"
-                icon={<ArrowRight strokeWidth={1.75} className="w-4 h-4 text-[#D9BD80]" />}
-              />
+              <h1 className="font-luxury text-3xl sm:text-[34px] font-semibold text-[#2B1710] mt-1.5 leading-[1.12] [text-wrap:balance]">
+                Make It Personal
+              </h1>
+              <p className="text-sm text-[#6B4E42] mt-1.5 leading-relaxed">
+                Curate your guest pass, preferred cuisine, and doorstep address for seamless dining.
+              </p>
             </div>
-          ) : (
-            <form onSubmit={handleProfileSetupSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-[#111111] mb-2">
-                  Profile Image
-                </label>
-                <div className="grid grid-cols-4 gap-2.5">
-                  {AVATAR_PRESETS.map((preset) => {
-                    const selected = profAvatar === preset.url;
-                    return (
-                      <button
-                        key={preset.url}
-                        type="button"
-                        onClick={() => setProfAvatar(preset.url)}
-                        title={preset.label}
-                        className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all duration-150 cursor-pointer ${
-                          selected
-                            ? 'border-[#C6A15B] ring-2 ring-[#C6A15B]/25'
-                            : 'border-[#E7E0D3] opacity-75 hover:opacity-100'
-                        }`}
-                      >
+
+            {!user ? (
+              <div className="pt-2 space-y-4">
+                <p className="text-sm text-[#6B4E42] leading-relaxed">
+                  Sign in or create an account to personalize your profile image, preferred cuisine, and delivery address.
+                </p>
+                <LuxuryPrimaryButton
+                  type="button"
+                  onClick={() => switchRoute('login', '/login')}
+                  label="Sign In to Continue"
+                  icon={<ArrowRight strokeWidth={1.75} className="w-4 h-4 text-[#E6B15C]" />}
+                />
+              </div>
+            ) : (
+              <form onSubmit={handleProfileSetupSubmit} className="space-y-5">
+                {/* Live ÉLÉGANCE Member Pass Preview */}
+                <div className="relative overflow-hidden rounded-2xl border border-[#E6B15C]/40 bg-gradient-to-br from-[#2B1710] via-[#22120C] to-[#160B07] p-4 sm:p-5 text-[#F6EFE4] shadow-[0_14px_34px_rgba(43,23,16,0.22)]">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -right-10 -top-10 h-32 w-32 rounded-full bg-[#E6B15C]/15 blur-2xl"
+                  />
+                  <div className="relative flex items-center gap-4">
+                    <button
+                      type="button"
+                      onClick={() => avatarFileInputRef.current?.click()}
+                      title="Upload your own photo"
+                      className="group relative h-16 w-16 shrink-0 overflow-hidden rounded-2xl border-2 border-[#E6B15C]/70 bg-[#120A07] shadow-md cursor-pointer"
+                    >
+                      {profAvatar ? (
                         <SafeBrandImage
-                          src={preset.url}
-                          alt={preset.label}
-                          className="h-full w-full object-cover"
+                          src={profAvatar}
+                          alt={profName || 'Guest avatar'}
+                          className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
                         />
-                        {selected && (
-                          <span className="absolute right-1.5 bottom-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#111111] text-[#D9BD80]">
-                            <Check strokeWidth={2.2} className="w-3 h-3" />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center font-luxury text-lg font-semibold text-[#E6B15C]">
+                          {initials || 'G'}
+                        </div>
+                      )}
+                      <span className="absolute inset-x-0 bottom-0 flex items-center justify-center bg-black/65 py-0.5 text-[9px] font-semibold text-[#E6B15C] opacity-90 group-hover:opacity-100">
+                        <Camera className="mr-1 h-2.5 w-2.5" />
+                        Edit
+                      </span>
+                    </button>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate font-luxury text-lg font-semibold text-[#F6EFE4]">
+                          {profName.trim() || user.full_name || 'Honored Guest'}
+                        </p>
+                        {user.emailVerified && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+                            <BadgeCheck className="h-3 w-3" />
+                            <span>Verified</span>
                           </span>
                         )}
-                      </button>
-                    );
-                  })}
+                      </div>
+                      <p className="truncate text-xs text-[#F6EFE4]/70">
+                        {user.email || 'Member Account'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] font-medium text-[#E6B15C]">
+                        <span className="rounded-md border border-[#E6B15C]/30 bg-[#E6B15C]/10 px-2 py-0.5">
+                          Palate: {profCuisine}
+                        </span>
+                        {profPhone.trim() && (
+                          <span className="rounded-md border border-[#F6EFE4]/15 bg-[#F6EFE4]/8 px-2 py-0.5 text-[#F6EFE4]/85">
+                            {profPhone.trim()}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <LuxuryInputField
-                  id="prof-name"
-                  label="Full Name"
-                  type="text"
-                  required
-                  minLength={2}
-                  value={profName}
-                  onChange={setProfName}
-                  icon={UserRound}
-                />
-
-                <LuxuryInputField
-                  id="prof-phone"
-                  label="Mobile Number"
-                  type="tel"
-                  value={profPhone}
-                  onChange={setProfPhone}
-                  placeholder="+91 98765 43210"
-                  icon={Phone}
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#111111] mb-2">
-                  Preferred Cuisine
-                </label>
-                <div className="flex flex-wrap gap-2">
-                  {CUISINE_OPTIONS.map((cuisine) => {
-                    const active = profCuisine === cuisine;
-                    return (
+                {/* Portrait Selector + Upload Your Own Photo */}
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-semibold text-[#2B1710]">
+                      Profile Photo
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        ref={avatarFileInputRef}
+                        type="file"
+                        accept="image/*"
+                        onChange={handleAvatarFileSelected}
+                        className="sr-only"
+                      />
                       <button
-                        key={cuisine}
                         type="button"
-                        onClick={() => setProfCuisine(cuisine)}
-                        className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors duration-150 cursor-pointer whitespace-nowrap ${
-                          active
-                            ? 'bg-[#111111] text-[#D9BD80]'
-                            : 'bg-[#FCFBF8] border border-[#E7E0D3] text-[#242424] hover:border-[#C6A15B]'
-                        }`}
+                        disabled={uploadingPhoto}
+                        onClick={() => avatarFileInputRef.current?.click()}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[#B4532A]/45 bg-white px-3 py-1 text-[11px] font-semibold text-[#B4532A] hover:bg-[#B4532A] hover:text-[#F6EFE4] transition-colors cursor-pointer"
                       >
-                        {cuisine}
+                        <Upload className="h-3 w-3" />
+                        <span>{uploadingPhoto ? 'Uploading...' : 'Upload Own Photo'}</span>
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowPhotoUrlInput((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-full border border-[#2B1710]/15 bg-[#FAF5ED] px-2.5 py-1 text-[11px] font-medium text-[#6B4E42] hover:border-[#B4532A] hover:text-[#2B1710] transition-colors cursor-pointer"
+                      >
+                        <Link2 className="h-3 w-3" />
+                        <span>Paste URL</span>
+                      </button>
+                    </div>
+                  </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="prof-address"
-                  className="block text-xs font-medium text-[#111111]"
-                >
-                  Default Delivery Address
-                </label>
-                <div className="relative group">
-                  <MapPin
-                    strokeWidth={1.75}
-                    className="w-4 h-4 text-[#8A867D] group-focus-within:text-[#C6A15B] transition-colors absolute left-3.5 top-3.5"
+                  {showPhotoUrlInput && (
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={photoUrlDraft}
+                        onChange={(e) => setPhotoUrlDraft(e.target.value)}
+                        placeholder="https://example.com/my-photo.jpg"
+                        className="flex-1 h-9 rounded-xl border border-[#2B1710]/15 bg-white px-3 text-xs text-[#2B1710] focus:border-[#B4532A] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={applyCustomPhotoUrl}
+                        className="rounded-xl bg-[#2B1710] px-3.5 text-xs font-semibold text-[#F6EFE4] hover:bg-[#B4532A] cursor-pointer"
+                      >
+                        Use Photo
+                      </button>
+                    </div>
+                  )}
+
+                  <div className={`grid gap-2.5 ${avatarChoices.length >= 5 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+                    {avatarChoices.map((preset) => {
+                      const selected = profAvatar === preset.url;
+                      return (
+                        <button
+                          key={preset.url}
+                          type="button"
+                          onClick={() => setProfAvatar(preset.url)}
+                          className={`group flex flex-col items-center gap-1.5 rounded-2xl border p-1.5 text-center transition-all duration-150 cursor-pointer ${
+                            selected
+                              ? 'border-[#B4532A] bg-white shadow-sm ring-2 ring-[#B4532A]/20'
+                              : 'border-[#2B1710]/12 bg-[#F6EFE4]/60 hover:border-[#B4532A]/50 hover:bg-white'
+                          }`}
+                        >
+                          <div className="relative aspect-square w-full overflow-hidden rounded-xl bg-[#2B1710]">
+                            <SafeBrandImage
+                              src={preset.url}
+                              alt={preset.label}
+                              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            />
+                            {selected && (
+                              <span className="absolute right-1 bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#2B1710] text-[#E6B15C] shadow">
+                                <Check strokeWidth={2.4} className="w-3 h-3" />
+                              </span>
+                            )}
+                          </div>
+                          <span
+                            className={`line-clamp-1 text-[10px] font-semibold ${
+                              selected ? 'text-[#B4532A]' : 'text-[#6B4E42]'
+                            }`}
+                          >
+                            {preset.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Guest Identity & Contact */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <LuxuryInputField
+                    id="prof-name"
+                    label="Full Name"
+                    type="text"
+                    required
+                    minLength={2}
+                    value={profName}
+                    onChange={setProfName}
+                    placeholder="Your full name"
+                    icon={UserRound}
+                    validationState={profName.trim().length >= 2 ? 'valid' : 'idle'}
                   />
-                  <textarea
-                    id="prof-address"
-                    rows={2}
-                    value={profAddress}
-                    onChange={(e) => setProfAddress(e.target.value)}
-                    placeholder="Residence, street, and landmark"
-                    className="w-full rounded-xl border border-[#E7E0D3] bg-[#FCFBF8] pl-10 pr-3.5 py-2.5 text-sm text-[#111111] placeholder:text-[#8A867D]/70 hover:border-[#C6A15B]/60 focus:border-[#C6A15B] focus:bg-white focus:ring-2 focus:ring-[#C6A15B]/15 focus:outline-none transition-all duration-150"
+
+                  <LuxuryInputField
+                    id="prof-phone"
+                    label="Mobile Number"
+                    type="tel"
+                    value={profPhone}
+                    onChange={setProfPhone}
+                    placeholder="+91 98765 43210"
+                    icon={Phone}
+                    validationState={phoneState}
+                    errorText={phoneState === 'error' ? 'Enter at least 8 digits' : undefined}
+                    helperText="For table SMS & live delivery rider updates"
                   />
                 </div>
-              </div>
 
-              <div className="pt-1">
-                <LuxuryPrimaryButton
-                  busy={busy}
-                  busyLabel="Saving Preferences..."
-                  label="Save & Continue"
-                  icon={<UtensilsCrossed strokeWidth={1.75} className="w-4 h-4 text-[#D9BD80]" />}
-                />
-              </div>
-            </form>
-          )}
-        </div>
-      )}
+                {/* Preferred Cuisine Cards */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-[#2B1710]">
+                      Preferred Cuisine
+                    </label>
+                    <span className="text-[11px] text-[#6B4E42]">Personalizes menu highlights</span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {CUISINE_CARDS.map((c) => {
+                      const active = profCuisine === c.name;
+                      return (
+                        <button
+                          key={c.name}
+                          type="button"
+                          onClick={() => setProfCuisine(c.name)}
+                          className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all duration-150 cursor-pointer ${
+                            active
+                              ? 'border-[#2B1710] bg-[#2B1710] text-[#F6EFE4] shadow-sm'
+                              : 'border-[#2B1710]/12 bg-[#F6EFE4]/55 text-[#2B1710] hover:border-[#B4532A]/50 hover:bg-white'
+                          }`}
+                        >
+                          <span className="flex w-full items-center justify-between text-xs font-semibold">
+                            <span>{c.name}</span>
+                            {active && <Check className="h-3.5 w-3.5 text-[#E6B15C]" />}
+                          </span>
+                          <span
+                            className={`text-[10px] ${
+                              active ? 'text-[#E6B15C]/90' : 'text-[#6B4E42]'
+                            }`}
+                          >
+                            {c.note}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Default Delivery Address + Quick Mathura Area Chips */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="prof-address"
+                      className="text-xs font-semibold text-[#2B1710]"
+                    >
+                      Default Delivery Address
+                    </label>
+                    <span className="text-[11px] text-[#6B4E42]">Auto-fills at checkout</span>
+                  </div>
+                  <div className="relative group">
+                    <MapPin
+                      strokeWidth={1.75}
+                      className="w-4 h-4 text-[#6B4E42]/80 group-focus-within:text-[#B4532A] transition-colors absolute left-3.5 top-3.5"
+                    />
+                    <textarea
+                      id="prof-address"
+                      rows={2}
+                      value={profAddress}
+                      onChange={(e) => setProfAddress(e.target.value)}
+                      placeholder="Apartment / Wing, Street, Landmark & PIN Code"
+                      className="w-full rounded-xl border border-[#2B1710]/15 bg-[#F6EFE4]/55 pl-10 pr-3.5 py-2.5 text-sm text-[#2B1710] placeholder:text-[#6B4E42]/55 hover:border-[#B4532A]/45 focus:border-[#B4532A] focus:bg-white focus:ring-2 focus:ring-[#B4532A]/14 focus:outline-none transition-all duration-150"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-medium text-[#6B4E42]">Quick fill:</span>
+                    {QUICK_DELIVERY_AREAS.map((area) => (
+                      <button
+                        key={area}
+                        type="button"
+                        onClick={() => setProfAddress(area)}
+                        className="rounded-full border border-[#2B1710]/12 bg-white/80 px-2.5 py-1 text-[10px] font-medium text-[#44261B] hover:border-[#B4532A] hover:text-[#B4532A] transition-colors cursor-pointer"
+                      >
+                        {area.split(',')[0]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="pt-1">
+                  <LuxuryPrimaryButton
+                    busy={busy}
+                    busyLabel="Saving Your Dining Profile..."
+                    label={ctaText}
+                    icon={<UtensilsCrossed strokeWidth={1.75} className="w-4 h-4 text-[#E6B15C]" />}
+                  />
+                </div>
+              </form>
+            )}
+          </div>
+        );
+      })()}
 
       {/* VIEW 6: STAFF INVITATION ACTIVATION */}
       {activeView === 'invite' && (
@@ -1752,7 +2030,7 @@ export function EleganceAuthPages({
                   type="tel"
                   value={ownerPhone}
                   onChange={setOwnerPhone}
-                  placeholder="+91 98200 11223"
+                  placeholder="+91 96935 33817"
                   icon={Phone}
                 />
               </div>

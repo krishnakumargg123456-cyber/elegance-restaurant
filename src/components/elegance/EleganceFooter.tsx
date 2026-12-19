@@ -12,11 +12,15 @@ import {
   UtensilsCrossed,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { needsCustomerAuthOrProfile, useAuthSession } from '../../lib/authContext';
+import { useWebsiteSettings } from '../../lib/useWebsiteSettings';
 import { useCart } from '../CartContext';
 
 export function EleganceFooter({ onNavigate }: { onNavigate: (path: string) => void }) {
   const prefersReduced = useReducedMotion();
+  const settings = useWebsiteSettings();
   const { totalCount, setCartOpen } = useCart();
+  const authUser = useAuthSession();
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [subMessage, setSubMessage] = useState('');
@@ -70,7 +74,7 @@ export function EleganceFooter({ onNavigate }: { onNavigate: (path: string) => v
                     ÉLÉGANCE
                   </div>
                   <div className="text-[11px] uppercase tracking-[0.2em] text-[#E6B15C]">
-                    Est. 2016 · Mumbai
+                    Est. 2016 · Mathura, UP
                   </div>
                 </div>
               </div>
@@ -173,22 +177,32 @@ export function EleganceFooter({ onNavigate }: { onNavigate: (path: string) => v
               <ul className="space-y-3 text-sm text-[#F6EFE4]/78">
                 <li className="flex items-start gap-2.5">
                   <MapPin className="h-4 w-4 text-[#E6B15C] shrink-0 mt-0.5" />
-                  <span>Level 2, Bandra Kurla Complex, Mumbai 400051</span>
+                  <span>{settings.address}</span>
                 </li>
                 <li className="flex items-start gap-2.5">
                   <Clock className="h-4 w-4 text-[#E6B15C] shrink-0 mt-0.5" />
                   <div>
-                    <div>Mon – Thu: 12:00 PM – 11:00 PM</div>
-                    <div className="text-xs text-[#F6EFE4]/55">Fri – Sun: 12:00 PM – 12:00 AM</div>
+                    <div>Mon – Thu: {settings.openingHours.monThu}</div>
+                    <div className="text-xs text-[#F6EFE4]/55">Fri – Sun: {settings.openingHours.friSun}</div>
                   </div>
                 </li>
                 <li className="flex items-center gap-2.5">
                   <Phone className="h-4 w-4 text-[#E6B15C] shrink-0" />
-                  <span>+91 22 4000 1122</span>
+                  <a
+                    href={`tel:${settings.phone.replace(/\s+/g, '')}`}
+                    className="hover:text-[#E6B15C] transition-colors"
+                  >
+                    {settings.phone}
+                  </a>
                 </li>
                 <li className="flex items-center gap-2.5">
                   <Mail className="h-4 w-4 text-[#E6B15C] shrink-0" />
-                  <span>concierge@elegancerestaurant.in</span>
+                  <a
+                    href={`mailto:${settings.email}`}
+                    className="hover:text-[#E6B15C] transition-colors break-all"
+                  >
+                    {settings.email}
+                  </a>
                 </li>
               </ul>
               <div className="flex items-center gap-4 pt-1 text-xs text-[#F6EFE4]/70">
@@ -213,7 +227,10 @@ export function EleganceFooter({ onNavigate }: { onNavigate: (path: string) => v
           </div>
 
           <div className="pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#F6EFE4]/55">
-            <span>© {new Date().getFullYear()} ÉLÉGANCE RESTAURANT. All rights reserved.</span>
+            <span>
+              © {new Date().getFullYear()} ÉLÉGANCE RESTAURANT. All rights reserved. · Website Created by{' '}
+              <strong className="font-semibold text-[#E6B15C]">Krishna Kumar</strong>
+            </span>
             <div className="flex items-center gap-4">
               <button
                 type="button"
@@ -231,7 +248,7 @@ export function EleganceFooter({ onNavigate }: { onNavigate: (path: string) => v
                 Terms
               </button>
               <span aria-hidden="true">·</span>
-              <span>Where Every Flavour Tells a Story.</span>
+              <span>{settings.tagline}</span>
             </div>
           </div>
         </motion.div>
@@ -261,7 +278,13 @@ export function EleganceFooter({ onNavigate }: { onNavigate: (path: string) => v
           </button>
           <button
             type="button"
-            onClick={() => setCartOpen(true)}
+            onClick={() => {
+              if (needsCustomerAuthOrProfile(authUser)) {
+                onNavigate('/cart');
+                return;
+              }
+              setCartOpen(true);
+            }}
             className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg py-1 text-[11px] font-medium text-[#2B1710]/80 hover:text-[#B4532A] cursor-pointer"
           >
             <span className="relative">

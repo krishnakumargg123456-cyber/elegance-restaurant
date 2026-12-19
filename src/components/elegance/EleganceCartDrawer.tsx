@@ -1,15 +1,26 @@
-import { ArrowRight, Minus, Plus, ShoppingBag, Trash2, UtensilsCrossed, X } from 'lucide-react';
+import { ArrowRight, Minus, Plus, ShoppingBag, Tag, Trash2, UtensilsCrossed, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { formatInr } from '../../types/elegance';
+import { useWebsiteSettings } from '../../lib/useWebsiteSettings';
 import { useCart } from '../CartContext';
 import { FoodImage } from '../FoodImage';
 
 export function EleganceCartDrawer({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { items, cartOpen, totalCount, subtotalPaise, setCartOpen, updateQty, removeItem } =
-    useCart();
+  const settings = useWebsiteSettings();
+  const {
+    items,
+    cartOpen,
+    totalCount,
+    subtotalPaise,
+    couponCode,
+    setCouponCode,
+    setCartOpen,
+    updateQty,
+    removeItem,
+  } = useCart();
 
-  const estimatedGst = Math.round(subtotalPaise * 0.05);
-  const freeDeliveryTarget = 79900;
+  const estimatedGst = Math.round((subtotalPaise * (settings.gstRateBps || 500)) / 10000);
+  const freeDeliveryTarget = settings.freeDeliveryAbovePaise || 79900;
   const remainingForFreeDelivery = Math.max(0, freeDeliveryTarget - subtotalPaise);
 
   return (
@@ -142,6 +153,40 @@ export function EleganceCartDrawer({ onNavigate }: { onNavigate: (path: string) 
 
             {items.length > 0 && (
               <div className="mt-6 space-y-3 border-t border-[#2B1710]/12 pt-4">
+                {couponCode ? (
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs text-emerald-900">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      <Tag className="h-3.5 w-3.5 text-emerald-700" />
+                      <span>
+                        Coupon <span className="font-mono">{couponCode}</span> ready for checkout
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCouponCode('')}
+                      aria-label="Remove active coupon"
+                      className="text-[11px] font-medium text-emerald-800 hover:text-red-700 cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCartOpen(false);
+                      onNavigate('/offers');
+                    }}
+                    className="flex w-full items-center justify-between rounded-2xl border border-[#E6B15C]/45 bg-[#FAF5ED] px-3.5 py-2 text-xs font-medium text-[#2B1710] hover:border-[#B4532A] cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Tag className="h-3.5 w-3.5 text-[#B4532A]" />
+                      <span>Apply seasonal offer or combo code</span>
+                    </span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[#B4532A]" />
+                  </button>
+                )}
+
                 <div className="space-y-1.5 text-xs">
                   <div className="flex justify-between text-[#2B1710]/75">
                     <span>Subtotal ({totalCount} items)</span>

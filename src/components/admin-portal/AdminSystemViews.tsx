@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, LogOut, Send } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Check, CreditCard, LogOut, Send, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import type { UserProfile } from '../../types/sanju';
 import { GalleryPanel, WebsiteContentPanel } from '../dashboards/EleganceManagementPanels';
@@ -234,6 +234,69 @@ export function AdminSettingsView({
   onRevokeOthers: () => void;
   onNavigate: (path: string) => void;
 }) {
+  const [gwInfo, setGwInfo] = useState<{
+    liveConfigured: boolean;
+    mode: string;
+    source: string;
+    keyId: string;
+    hasSecret: boolean;
+    hasWebhookSecret: boolean;
+    isSandbox: boolean;
+  } | null>(null);
+  const [rzpKeyId, setRzpKeyId] = useState('');
+  const [rzpKeySecret, setRzpKeySecret] = useState('');
+  const [rzpWebhookSecret, setRzpWebhookSecret] = useState('');
+  const [savingGw, setSavingGw] = useState(false);
+  const [gwMsg, setGwMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    apiRequest<{
+      liveConfigured: boolean;
+      mode: string;
+      source: string;
+      keyId: string;
+      hasSecret: boolean;
+      hasWebhookSecret: boolean;
+      isSandbox: boolean;
+    }>('/api/admin/restaurant/payment-gateway')
+      .then((res) => setGwInfo(res))
+      .catch(() => {});
+  }, []);
+
+  async function saveRazorpayKeys(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingGw(true);
+    setGwMsg(null);
+    try {
+      const res = await apiRequest<{ ok: boolean; liveConfigured: boolean; mode: string; keyIdPrefix: string }>(
+        '/api/admin/restaurant/payment-gateway',
+        {
+          method: 'PATCH',
+          body: {
+            keyId: rzpKeyId.trim(),
+            keySecret: rzpKeySecret.trim() || undefined,
+            webhookSecret: rzpWebhookSecret.trim() || undefined,
+          },
+        }
+      );
+      setGwMsg({
+        type: 'ok',
+        text: `Razorpay ${res.mode} gateway saved & encrypted (${res.keyIdPrefix}...).`,
+      });
+      setRzpKeySecret('');
+      setRzpWebhookSecret('');
+      const refreshed = await apiRequest<typeof gwInfo>('/api/admin/restaurant/payment-gateway');
+      setGwInfo(refreshed);
+    } catch (err) {
+      setGwMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not save Razorpay configuration.',
+      });
+    } finally {
+      setSavingGw(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div>
@@ -303,6 +366,97 @@ export function AdminSettingsView({
             </button>
           </div>
         </div>
+
+        <form
+          onSubmit={saveRazorpayKeys}
+          className="lg:col-span-2 rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-luxury text-xl text-[#111111] flex items-center gap-2">
+                <CreditCard className="h-5 w-5 text-[#9C7632]" />
+                <span>Razorpay Payment Gateway</span>
+              </h2>
+              <p className="text-xs text-[#74785A] mt-0.5">
+                Configure live or test Razorpay API credentials (AES-256-GCM encrypted in SQLite).
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
+                gwInfo?.liveConfigured
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-[#FAF8F4] text-[#9C7632] border border-[#E7E0D3]'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>
+                {gwInfo?.liveConfigured
+                  ? `Razorpay ${gwInfo.mode} Active (${gwInfo.keyId || 'Configured'})`
+                  : 'Sandbox HMAC Fallback (Enter keys for Razorpay popup)'}
+              </span>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                Razorpay Key ID *
+              </label>
+              <input
+                type="text"
+                required
+                value={rzpKeyId}
+                onChange={(e) => setRzpKeyId(e.target.value)}
+                placeholder={gwInfo?.keyId || 'rzp_test_... or rzp_live_...'}
+                className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                Razorpay Key Secret {gwInfo?.hasSecret ? '(Leave blank to keep existing)' : '*'}
+              </label>
+              <input
+                type="password"
+                required={!gwInfo?.hasSecret}
+                value={rzpKeySecret}
+                onChange={(e) => setRzpKeySecret(e.target.value)}
+                placeholder="Enter Key Secret"
+                className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                Webhook Secret (Optional)
+              </label>
+              <input
+                type="password"
+                value={rzpWebhookSecret}
+                onChange={(e) => setRzpWebhookSecret(e.target.value)}
+                placeholder={gwInfo?.hasWebhookSecret ? 'Saved' : 'whsec_...'}
+                className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+              />
+            </div>
+          </div>
+
+          {gwMsg && (
+            <p
+              className={`text-xs font-medium ${
+                gwMsg.type === 'ok' ? 'text-emerald-700' : 'text-[#9E2A2B]'
+              }`}
+            >
+              {gwMsg.text}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={savingGw}
+            className="inline-flex items-center gap-2 rounded-xl bg-[#111111] px-5 py-2.5 text-xs font-semibold text-[#F8F5EF] hover:bg-[#2B1710] disabled:opacity-60 cursor-pointer"
+          >
+            <Check className="h-3.5 w-3.5 text-[#C6A15B]" />
+            <span>{savingGw ? 'Encrypting & Saving...' : 'Save Razorpay Credentials'}</span>
+          </button>
+        </form>
       </div>
     </div>
   );

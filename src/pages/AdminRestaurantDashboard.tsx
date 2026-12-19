@@ -546,7 +546,7 @@ export function AdminRestaurantDashboard({
               {visibleNav.find((n) => n.id === module)?.label}
             </h1>
             <p className="text-xs text-[#2B1710]/65 mt-0.5">
-              Signed in as {user.full_name} ({role}) · Bandra Kurla Complex Flagship
+              Signed in as {user.full_name} ({role}) · NH-19 Chaumuhan, Mathura Flagship
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -22,6 +22,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { FoodImage } from '../components/FoodImage';
 import { SanjuLogo } from '../components/SanjuLogo';
 import { apiRequest, getGuestSessionId, setAuthToken, setGuestSessionId } from '../lib/api';
+import { buildMerchantUpiUri, MERCHANT_INFO } from '../lib/merchantInfo';
 import { useSanjuSocket } from '../lib/socket';
 import {
   formatPaise,
@@ -1469,6 +1470,33 @@ export function CustomerMenuPage({
                     </button>
                   ))}
                 </div>
+
+                {payMethod === 'UPI' && (
+                  <div className="flex items-center gap-3 rounded-2xl border border-[#2B1710]/12 bg-[#F6EFE4] p-3">
+                    <img
+                      src={MERCHANT_INFO.upiQrImageUrl}
+                      alt={`${MERCHANT_INFO.upiPayeeName} UPI QR`}
+                      className="h-24 w-20 rounded-xl object-cover border border-[#2B1710]/12 bg-white shrink-0"
+                    />
+                    <div className="space-y-1 text-xs min-w-0">
+                      <p className="font-bold text-[#2B1710]">
+                        Pay via UPI QR · {MERCHANT_INFO.upiPayeeName}
+                      </p>
+                      <p className="font-mono text-[11px] text-[#B4532A] font-semibold">
+                        {MERCHANT_INFO.upiId}
+                      </p>
+                      <a
+                        href={buildMerchantUpiUri({
+                          amountPaise: Math.max(100, data.bill.total_paise - data.bill.paid_paise),
+                          transactionRef: data.bill.invoice_number || data.bill.id,
+                        })}
+                        className="inline-block rounded-full bg-[#2B1710] px-3 py-1 text-[10px] font-semibold text-[#E6B15C]"
+                      >
+                        Open UPI App
+                      </a>
+                    </div>
+                  </div>
+                )}
 
                 <button
                   type="button"

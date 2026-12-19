@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpDown,
   Check,
@@ -20,10 +20,11 @@ import { useCart } from '../components/CartContext';
 import { FoodImage } from '../components/FoodImage';
 import { getDishCulinaryStory } from '../data/dishStories';
 import { apiRequest } from '../lib/api';
+import { usePublicStorefrontSync } from '../lib/useWebsiteSettings';
 import { type EleganceDish, formatInr } from '../types/elegance';
 import type { UserProfile } from '../types/sanju';
 
-const CUISINE_TABS = [
+const BASE_CUISINE_TABS = [
   'All',
   'Indian',
   'Chinese',
@@ -32,7 +33,7 @@ const CUISINE_TABS = [
   'Mexican',
   'Desserts',
   'Beverages',
-] as const;
+];
 
 export function MenuCatalogPage({
   user,
@@ -78,13 +79,30 @@ export function MenuCatalogPage({
     if (initialSearch !== undefined) setSearch(initialSearch);
   }, [initialSearch]);
 
-  useEffect(() => {
-    setLoading(true);
+  const fetchMenu = useCallback((silent = false) => {
+    if (!silent) setLoading(true);
     apiRequest<{ items: EleganceDish[] }>('/api/menu')
       .then((res) => setDishes(res.items || []))
-      .catch(() => setDishes([]))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!silent) setDishes([]);
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }, []);
+
+  useEffect(() => {
+    fetchMenu(false);
+  }, [fetchMenu]);
+
+  usePublicStorefrontSync(['menu.updated'], () => fetchMenu(true));
+
+  const cuisineTabs = useMemo(() => {
+    const extra = Array.from(
+      new Set(dishes.map((d) => d.cuisine?.trim()).filter((c): c is string => Boolean(c)))
+    ).filter((c) => !BASE_CUISINE_TABS.some((b) => b.toLowerCase() === c.toLowerCase()));
+    return [...BASE_CUISINE_TABS, ...extra];
+  }, [dishes]);
 
   useEffect(() => {
     if (!user) {
@@ -255,7 +273,7 @@ export function MenuCatalogPage({
 
             {/* 7-Cuisine Category Navigation Tabs */}
             <div className="mt-6 flex items-center gap-2 overflow-x-auto pb-1">
-              {CUISINE_TABS.map((tab) => {
+              {cuisineTabs.map((tab) => {
                 const active = cuisine.toLowerCase() === tab.toLowerCase();
                 return (
                   <button

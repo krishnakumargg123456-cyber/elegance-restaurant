@@ -128,7 +128,7 @@ export function EleganceAuthLayout({
             <span className="font-luxury italic text-sm text-[#E6B15C]">
               Where Every Flavour Tells a Story.
             </span>
-            <span>BKC Mumbai · 12:00 PM – 11:30 PM</span>
+            <span>NH-19, Chaumuhan, Mathura · 12:00 PM – 11:30 PM</span>
           </div>
         </div>
       </aside>
@@ -162,7 +162,7 @@ export function EleganceAuthLayout({
                   ÉLÉGANCE
                 </span>
                 <span className="block text-[9px] uppercase tracking-[0.22em] text-[#E6B15C]">
-                  BKC Mumbai
+                  Mathura, UP
                 </span>
               </div>
             </button>
@@ -191,28 +191,39 @@ export function EleganceAuthLayout({
       {/* Right Authentication Canvas */}
       <main className="flex-1 flex flex-col justify-between bg-[#F6EFE4] px-4 py-6 sm:px-8 sm:py-8 lg:px-12 xl:px-16 overflow-y-auto">
         {/* Top Utility Navigation */}
-        <div className="mx-auto w-full max-w-[470px] flex flex-wrap items-center justify-between lg:justify-end gap-3 pb-4">
+        <div
+          className={`mx-auto w-full ${
+            activeView === 'profile-setup' ? 'max-w-[540px]' : 'max-w-[470px]'
+          } flex flex-wrap items-center justify-between lg:justify-end gap-3 pb-4`}
+        >
           {user ? (
             <div className="flex flex-wrap items-center gap-2.5 w-full justify-between sm:justify-end">
-              <button
-                type="button"
-                onClick={() =>
-                  onNavigate(
-                    activeView === 'admin-login' && ['ADMIN', 'OWNER'].includes(user.role)
-                      ? '/admin'
-                      : user.redirectTo || '/dashboard'
-                  )
-                }
-                className="inline-flex items-center gap-2 rounded-full bg-[#2B1710] px-4 py-2 text-xs font-semibold text-[#F6EFE4] hover:bg-[#B4532A] transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <span>
-                  Open{' '}
-                  {activeView === 'admin-login' && ['ADMIN', 'OWNER'].includes(user.role)
-                    ? 'Admin Panel'
-                    : `${user.role.charAt(0) + user.role.slice(1).toLowerCase()} Workspace`}
+              {activeView === 'profile-setup' && user.role === 'CUSTOMER' && user.profileCompleted === false ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#B4532A]/30 bg-[#FAF5ED] px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#B4532A]">
+                  <Sparkles strokeWidth={1.75} className="w-3.5 h-3.5" />
+                  <span>Step 2 of 2 · Guest Profile</span>
                 </span>
-                <ArrowRight strokeWidth={1.75} className="w-3.5 h-3.5 text-[#E6B15C]" />
-              </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onNavigate(
+                      activeView === 'admin-login' && ['ADMIN', 'OWNER'].includes(user.role)
+                        ? '/admin'
+                        : user.redirectTo || '/dashboard'
+                    )
+                  }
+                  className="inline-flex items-center gap-2 rounded-full bg-[#2B1710] px-4 py-2 text-xs font-semibold text-[#F6EFE4] hover:bg-[#B4532A] transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <span>
+                    Open{' '}
+                    {activeView === 'admin-login' && ['ADMIN', 'OWNER'].includes(user.role)
+                      ? 'Admin Panel'
+                      : `${user.role.charAt(0) + user.role.slice(1).toLowerCase()} Workspace`}
+                  </span>
+                  <ArrowRight strokeWidth={1.75} className="w-3.5 h-3.5 text-[#E6B15C]" />
+                </button>
+              )}
 
               {user.role === 'OWNER' && activeView !== 'admin-login' && (
                 <button
@@ -292,7 +303,9 @@ export function EleganceAuthLayout({
           initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          className="mx-auto w-full max-w-[470px] my-auto"
+          className={`mx-auto w-full ${
+            activeView === 'profile-setup' ? 'max-w-[540px]' : 'max-w-[470px]'
+          } my-auto`}
         >
           <div className="rounded-[28px] border border-[#2B1710]/12 bg-[#FAF5ED] p-6 sm:p-8 lg:p-9 shadow-[0_26px_68px_-28px_rgba(43,23,16,0.2)]">
             {children}
@@ -300,7 +313,11 @@ export function EleganceAuthLayout({
         </motion.div>
 
         {/* Quiet Editorial Footer */}
-        <footer className="mx-auto w-full max-w-[470px] pt-6 mt-5 border-t border-[#2B1710]/10 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#6B4E42]">
+        <footer
+          className={`mx-auto w-full ${
+            activeView === 'profile-setup' ? 'max-w-[540px]' : 'max-w-[470px]'
+          } pt-6 mt-5 border-t border-[#2B1710]/10 flex flex-wrap items-center justify-between gap-3 text-[11px] text-[#6B4E42]`}
+        >
           <span className="font-medium">ÉLÉGANCE Restaurant</span>
           <div className="flex flex-wrap items-center gap-4">
             <button

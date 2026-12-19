@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
+import { invalidateWebsiteSettingsCache, notifyStorefrontMutation } from '../../lib/useWebsiteSettings';
 import { formatPaise } from '../../types/sanju';
 import { LuxuryConfirmDialog, LuxuryEmptyState } from './EleganceDashboardShell';
 
@@ -82,21 +83,21 @@ const VALID_NEXT_ORDER_STATUSES: Record<string, string[]> = {
 const DISH_IMAGE_PRESETS = [
   { label: 'Paneer Tikka', url: '/src/assets/images/dish_paneer_tikka_1795843356754.jpg' },
   { label: 'Dum Biryani', url: '/src/assets/images/dish_dum_biryani_plate_1796827592028.jpg' },
-  { label: 'Truffle Pasta', url: '/src/assets/images/dish_truffle_pasta_1795843356603.jpg' },
-  { label: 'Dim Sum', url: '/src/assets/images/dish_dim_sum_1795843356649.jpg' },
-  { label: 'Grilled Salmon', url: '/src/assets/images/dish_grilled_salmon_continental_1797187276511.jpg' },
-  { label: 'Molten Chocolate', url: '/src/assets/images/dish_chocolate_fondant_dessert_1797187277001.jpg' },
+  { label: 'Alfredo Pasta', url: '/src/assets/images/dish_pasta_alfredo_1795843357481.jpg' },
+  { label: 'Hakka & Dim Sum', url: '/src/assets/images/dish_hakka_noodles_manchurian_1797187275446.jpg' },
+  { label: 'Continental Grill', url: '/src/assets/images/experience_continental_grill_1797605095682.jpg' },
+  { label: 'Chocolate Lava', url: '/src/assets/images/dish_chocolate_lava_1795843358347.jpg' },
   { label: 'Saffron Elixir', url: '/src/assets/images/dish_saffron_mocktail_beverage_1797187276743.jpg' },
   { label: 'Private Dining', url: '/src/assets/images/elegance_private_dining_interior_1797187275642.jpg' },
 ];
 
 const GALLERY_CATEGORIES = [
-  'Signature Dishes',
+  'Food',
   'Restaurant Interior',
-  'Indian Cuisine',
-  'International Cuisine',
-  'Chefs',
+  'Kitchen',
   'Events',
+  'Special Moments',
+  'Chefs',
 ];
 
 function safeJsonArray<T>(raw: unknown, fallback: T[]): T[] {
@@ -871,6 +872,7 @@ export function MenuManagementPanel({
         onNotify('success', 'New dish published to live menu.');
       }
       setDishModalOpen(false);
+      notifyStorefrontMutation('menu.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to save dish.');
@@ -881,6 +883,7 @@ export function MenuManagementPanel({
     try {
       await apiRequest(`/api/admin/restaurant/menu/${id}`, { method: 'PATCH', body });
       onNotify('success', 'Dish updated.');
+      notifyStorefrontMutation('menu.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to update dish.');
@@ -893,6 +896,7 @@ export function MenuManagementPanel({
       await apiRequest(`/api/admin/restaurant/menu/${deleteTarget.id}`, { method: 'DELETE' });
       setDeleteTarget(null);
       onNotify('success', 'Dish removed from catalog.');
+      notifyStorefrontMutation('menu.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Delete failed.');
@@ -913,6 +917,7 @@ export function MenuManagementPanel({
       setNewCatName('');
       setNewCatDesc('');
       onNotify('success', 'Cuisine category created.');
+      notifyStorefrontMutation('menu.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to add category.');
@@ -933,6 +938,7 @@ export function MenuManagementPanel({
       });
       setEditingCat(null);
       onNotify('success', 'Category updated.');
+      notifyStorefrontMutation('menu.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to update category.');
@@ -945,6 +951,7 @@ export function MenuManagementPanel({
         method: 'PATCH',
         body: { isActive: !cat.is_active },
       });
+      notifyStorefrontMutation('menu.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to update category.');
@@ -957,6 +964,7 @@ export function MenuManagementPanel({
       await apiRequest(`/api/admin/restaurant/categories/${deleteCatTarget.id}`, { method: 'DELETE' });
       setDeleteCatTarget(null);
       onNotify('success', 'Category deleted.');
+      notifyStorefrontMutation('menu.updated');
       load();
     } catch (err) {
       setDeleteCatTarget(null);
@@ -2088,6 +2096,7 @@ export function CouponsPanel({
   const [discountType, setDiscountType] = useState<'PERCENT' | 'FLAT_PAISE'>('PERCENT');
   const [discountValue, setDiscountValue] = useState('15');
   const [minOrderInr, setMinOrderInr] = useState('500');
+  const [maxDiscountInr, setMaxDiscountInr] = useState('');
   const [usageLimit, setUsageLimit] = useState('');
   const [expiresAt, setExpiresAt] = useState('');
   const [editingCoupon, setEditingCoupon] = useState<Record<string, unknown> | null>(null);
@@ -2107,13 +2116,14 @@ export function CouponsPanel({
     e.preventDefault();
     const payload = {
       code,
-      title: title || undefined,
-      description: description || undefined,
+      title: title || '',
+      description: description || '',
       discountType,
       discountValue: Number(discountValue),
       minOrderInr: Number(minOrderInr) || 0,
-      usageLimit: usageLimit ? Number(usageLimit) : undefined,
-      expiresAt: expiresAt || undefined,
+      maxDiscountInr: maxDiscountInr ? Number(maxDiscountInr) : editingCoupon ? null : undefined,
+      usageLimit: usageLimit ? Number(usageLimit) : editingCoupon ? null : undefined,
+      expiresAt: expiresAt || (editingCoupon ? null : undefined),
     };
 
     try {
@@ -2131,6 +2141,7 @@ export function CouponsPanel({
         onNotify('success', 'Offer coupon published.');
       }
       resetForm();
+      notifyStorefrontMutation('offers.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to save coupon.');
@@ -2145,6 +2156,7 @@ export function CouponsPanel({
     setDiscountType('PERCENT');
     setDiscountValue('15');
     setMinOrderInr('500');
+    setMaxDiscountInr('');
     setUsageLimit('');
     setExpiresAt('');
   }
@@ -2160,6 +2172,9 @@ export function CouponsPanel({
       t === 'FLAT_PAISE' ? String(Math.round(Number(c.discount_value || 0) / 100)) : String(Number(c.discount_value || 10))
     );
     setMinOrderInr(String(Math.round(Number(c.min_order_paise || 0) / 100)));
+    setMaxDiscountInr(
+      c.max_discount_paise ? String(Math.round(Number(c.max_discount_paise) / 100)) : ''
+    );
     setUsageLimit(c.usage_limit ? String(c.usage_limit) : '');
     setExpiresAt(c.expires_at ? String(c.expires_at).slice(0, 10) : '');
   }
@@ -2170,6 +2185,7 @@ export function CouponsPanel({
         method: 'PATCH',
         body: { isActive },
       });
+      notifyStorefrontMutation('offers.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to toggle offer.');
@@ -2182,6 +2198,7 @@ export function CouponsPanel({
       await apiRequest(`/api/admin/restaurant/coupons/${delCoupon.id}`, { method: 'DELETE' });
       setDelCoupon(null);
       onNotify('success', 'Offer coupon deleted.');
+      notifyStorefrontMutation('offers.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Delete failed.');
@@ -2252,6 +2269,17 @@ export function CouponsPanel({
               min={0}
               value={minOrderInr}
               onChange={(e) => setMinOrderInr(e.target.value)}
+              className="w-full rounded-xl border border-[#242424]/15 bg-[#F8F5EF] px-3 py-2 text-xs"
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-medium text-[#242424] mb-1">Max Discount (₹)</label>
+            <input
+              type="number"
+              min={0}
+              value={maxDiscountInr}
+              onChange={(e) => setMaxDiscountInr(e.target.value)}
+              placeholder="No cap"
               className="w-full rounded-xl border border-[#242424]/15 bg-[#F8F5EF] px-3 py-2 text-xs"
             />
           </div>
@@ -2380,6 +2408,7 @@ export function ReviewsPanel({
     try {
       await apiRequest(`/api/admin/restaurant/reviews/${id}`, { method: 'PATCH', body });
       onNotify('success', 'Review updated.');
+      notifyStorefrontMutation('review.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to update review.');
@@ -2533,6 +2562,7 @@ export function GalleryPanel({
       setTitle('');
       setCaption('');
       onNotify('success', 'Gallery photograph published.');
+      notifyStorefrontMutation('gallery.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to add photograph.');
@@ -2556,6 +2586,7 @@ export function GalleryPanel({
       });
       setEditing(null);
       onNotify('success', 'Gallery item updated.');
+      notifyStorefrontMutation('gallery.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Update failed.');
@@ -2568,6 +2599,7 @@ export function GalleryPanel({
         method: 'PATCH',
         body: { isActive: !g.is_active },
       });
+      notifyStorefrontMutation('gallery.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to toggle status.');
@@ -2580,6 +2612,7 @@ export function GalleryPanel({
       await apiRequest(`/api/elegance/gallery/${delId}`, { method: 'DELETE' });
       setDelId(null);
       onNotify('success', 'Photograph deleted from gallery.');
+      notifyStorefrontMutation('gallery.updated');
       load();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Delete failed.');
@@ -2881,6 +2914,7 @@ export function WebsiteContentPanel({
         },
       });
       onNotify('success', 'Public website editorial, About Us, hours, and SEO metadata saved.');
+      invalidateWebsiteSettingsCache();
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : 'Unable to save website content.');
     } finally {

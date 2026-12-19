@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { AuthenticateWithRedirectCallback, ClerkProvider, useAuth, useSignIn } from '@clerk/clerk-react';
+import { useEffect, useRef, useState } from 'react';
+import { ClerkProvider, HandleSSOCallback, useAuth, useClerk, useSignIn } from '@clerk/react';
 import { ArrowRight, Check } from 'lucide-react';
 import { apiRequest, setAuthToken } from '../lib/api';
 import type { UserProfile } from '../types/sanju';
@@ -27,6 +27,21 @@ function GoogleLogoSvg() {
   );
 }
 
+const NEXT_STORAGE_KEY = 'elegance_clerk_next';
+
+function getCurrentSafeNext(): string {
+  if (typeof window === 'undefined') return '';
+  const raw = (new URLSearchParams(window.location.search).get('next') || '').trim();
+  if (raw && raw.startsWith('/') && !raw.startsWith('//')) return raw;
+  try {
+    const saved = window.sessionStorage.getItem(NEXT_STORAGE_KEY) || '';
+    if (saved && saved.startsWith('/') && !saved.startsWith('//')) return saved;
+  } catch {
+    // ignore storage errors
+  }
+  return '';
+}
+
 function ClerkOAuthInner({
   label,
   variant = 'cream',
@@ -40,50 +55,95 @@ function ClerkOAuthInner({
   onSignedIn: (user: UserProfile, msg: string) => void;
   onError: (msg: string) => void;
 }) {
-  const { isLoaded: signInLoaded, signIn } = useSignIn();
-  const { isSignedIn, getToken } = useAuth();
+  const { signIn, fetchStatus } = useSignIn();
+  const { isLoaded: authLoaded, isSignedIn, getToken } = useAuth();
+  const { signOut } = useClerk();
   const [busy, setBusy] = useState(false);
+
+  const onSignedInRef = useRef(onSignedIn);
+  const onErrorRef = useRef(onError);
+  const exchangedRef = useRef(false);
+
+  useEffect(() => {
+    onSignedInRef.current = onSignedIn;
+    onErrorRef.current = onError;
+  }, [onSignedIn, onError]);
 
   const isCallback =
     typeof window !== 'undefined' && window.location.search.includes('clerk_callback=1');
 
+  const safeNext = getCurrentSafeNext();
+  const basePath = redirectPath.split('?')[0] || '/login';
+  const completeUrl = safeNext ? `${basePath}?next=${encodeURIComponent(safeNext)}` : basePath;
+  const callbackUrl = safeNext
+    ? `${basePath}?clerk_callback=1&next=${encodeURIComponent(safeNext)}`
+    : `${basePath}?clerk_callback=1`;
+
   useEffect(() => {
-    if (!isSignedIn) return;
+    if (!authLoaded || !isSignedIn || exchangedRef.current) return;
     let cancelled = false;
+    exchangedRef.current = true;
+
     (async () => {
       try {
         const clerkToken = await getToken();
-        if (!clerkToken || cancelled) return;
+        if (!clerkToken || cancelled) {
+          exchangedRef.current = false;
+          return;
+        }
         const res = await apiRequest<{ token: string; user: UserProfile }>('/api/auth/clerk/exchange', {
           method: 'POST',
           body: { clerkToken },
         });
         if (cancelled) return;
         setAuthToken(res.token);
-        onSignedIn(res.user, 'Signed in via Google.');
+        try {
+          window.sessionStorage.removeItem(NEXT_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        await signOut().catch(() => {});
+        onSignedInRef.current(res.user, 'Signed in via Google.');
       } catch (err) {
+        exchangedRef.current = false;
+        await signOut().catch(() => {});
         if (!cancelled) {
-          onError(err instanceof Error ? err.message : 'Unable to complete Clerk Google sign-in.');
+          onErrorRef.current(
+            err instanceof Error ? err.message : 'Unable to complete Clerk Google sign-in.'
+          );
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [isSignedIn, getToken, onSignedIn, onError]);
+  }, [authLoaded, isSignedIn, getToken, signOut]);
 
   async function triggerGoogleOAuth() {
-    if (!signInLoaded || !signIn) return;
+    if (!authLoaded || !signIn) return;
     setBusy(true);
     try {
-      await signIn.authenticateWithRedirect({
+      const nextVal = getCurrentSafeNext();
+      try {
+        if (nextVal) window.sessionStorage.setItem(NEXT_STORAGE_KEY, nextVal);
+        else window.sessionStorage.removeItem(NEXT_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      const { error } = await signIn.sso({
         strategy: 'oauth_google',
-        redirectUrl: `${redirectPath}?clerk_callback=1`,
-        redirectUrlComplete: redirectPath,
+        redirectUrl: completeUrl,
+        redirectCallbackUrl: callbackUrl,
       });
+      if (error) {
+        setBusy(false);
+        onErrorRef.current(
+          error.longMessage || error.message || 'Google OAuth redirect failed.'
+        );
+      }
     } catch (err) {
       setBusy(false);
-      onError(err instanceof Error ? err.message : 'Google OAuth redirect failed.');
+      onErrorRef.current(err instanceof Error ? err.message : 'Google OAuth redirect failed.');
     }
   }
 
@@ -97,15 +157,30 @@ function ClerkOAuthInner({
       {isCallback && (
         <div className="mb-3 rounded-xl border border-[#C6A15B]/30 bg-[#F8F5EF] px-3 py-2 text-xs text-[#242424]">
           Completing Google verification...
-          <AuthenticateWithRedirectCallback
-            signInFallbackRedirectUrl={redirectPath}
-            signUpFallbackRedirectUrl={redirectPath}
+          <HandleSSOCallback
+            navigateToApp={() => {
+              if (typeof window !== 'undefined') {
+                window.history.replaceState({}, '', completeUrl);
+              }
+            }}
+            navigateToSignIn={() => {
+              if (typeof window !== 'undefined') {
+                window.history.replaceState({}, '', completeUrl);
+              }
+              onErrorRef.current('Please verify your Google sign-in details to continue.');
+            }}
+            navigateToSignUp={() => {
+              if (typeof window !== 'undefined') {
+                window.history.replaceState({}, '', completeUrl);
+              }
+              onErrorRef.current('Additional account verification is needed to finish Google sign-up.');
+            }}
           />
         </div>
       )}
       <button
         type="button"
-        disabled={!signInLoaded || busy}
+        disabled={!authLoaded || busy || fetchStatus === 'fetching'}
         onClick={triggerGoogleOAuth}
         className={buttonClass}
       >
@@ -146,7 +221,7 @@ export function ClerkGoogleButton({
 
   if (resolvedKey && (resolvedKey.startsWith('pk_test_') || resolvedKey.startsWith('pk_live_'))) {
     return (
-      <ClerkProvider publishableKey={resolvedKey} afterSignOutUrl={redirectPath}>
+      <ClerkProvider publishableKey={resolvedKey}>
         <ClerkOAuthInner
           label={label}
           variant={variant}

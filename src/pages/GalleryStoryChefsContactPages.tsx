@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Copy,
   Flame,
   Mail,
   MapPin,
@@ -17,20 +16,18 @@ import {
   Send,
   Sparkles,
   Star,
-  Tag,
   Utensils,
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { EleganceFooter } from '../components/elegance/EleganceFooter';
 import { EleganceHeader } from '../components/elegance/EleganceHeader';
-import { useCart } from '../components/CartContext';
 import { FoodImage } from '../components/FoodImage';
 import { apiRequest } from '../lib/api';
+import { usePublicStorefrontSync, useWebsiteSettings } from '../lib/useWebsiteSettings';
 import {
   type EleganceChef,
   type EleganceGalleryItem,
-  type EleganceOffer,
   type EleganceReview,
   formatInr,
 } from '../types/elegance';
@@ -124,7 +121,7 @@ export function GalleryPage({
   const [heroSlide, setHeroSlide] = useState(0);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  useEffect(() => {
+  const loadGallery = useCallback(() => {
     apiRequest<{ gallery: EleganceGalleryItem[] }>('/api/menu')
       .then((res) => {
         if (Array.isArray(res.gallery) && res.gallery.length > 0) {
@@ -136,7 +133,19 @@ export function GalleryPage({
       });
   }, []);
 
+  useEffect(() => {
+    loadGallery();
+  }, [loadGallery]);
+
+  usePublicStorefrontSync(['gallery.updated'], loadGallery);
+
   const visible = filter === 'All' ? items : items.filter((item) => item.category === filter);
+  const categoryTabs = [
+    ...GALLERY_CATEGORIES,
+    ...Array.from(new Set(items.map((it) => it.category))).filter(
+      (cat) => !GALLERY_CATEGORIES.includes(cat as (typeof GALLERY_CATEGORIES)[number])
+    ),
+  ];
   const activeLightbox = lightboxIndex !== null ? visible[lightboxIndex] ?? null : null;
 
   useEffect(() => {
@@ -200,8 +209,8 @@ export function GalleryPage({
                 </h1>
                 <p className="max-w-xl text-sm leading-relaxed text-[#F6EFE4]/80 sm:text-base">
                   Step inside our brass-lit main colonnade, sound-insulated Rosewood salons,
-                  charcoal clay hearths, and tableside plates sculpted each evening in Bandra
-                  Kurla Complex.
+                  charcoal clay hearths, and tableside plates sculpted each evening on
+                  Mathura-Delhi Road (NH-19), Chaumuhan.
                 </p>
 
                 <div className="flex flex-wrap items-center gap-3.5 pt-1">
@@ -312,7 +321,7 @@ export function GalleryPage({
             </div>
 
             <div className="flex flex-wrap gap-2" role="tablist" aria-label="Filter gallery by category">
-              {GALLERY_CATEGORIES.map((cat) => {
+              {categoryTabs.map((cat) => {
                 const count = getCategoryCount(cat);
                 const isActive = filter === cat;
                 return (
@@ -539,7 +548,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     era: 'Chapter I · The Founding Table',
     title: 'First Candlelit Dining Room',
     summary:
-      'Opened in Bandra with 32 seats, a single charcoal clay tandoor, a hand-carved spice stone mill, and a stubborn promise never to rush a slow reduction.',
+      'Opened with 32 seats, a single charcoal clay tandoor, a hand-carved spice stone mill, and a stubborn promise never to rush a slow reduction.',
     kitchenNote: 'Every spice blend was toasted in cast iron each morning at 6:00 AM.',
     signatureBorn: '24-Hour Dal ÉLÉGANCE',
     image: '/src/assets/images/auth_candlelit_table_1797519718293.jpg',
@@ -572,7 +581,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     era: 'Chapter IV · Architecture of Warmth',
     title: 'Rosewood Salons & Rooftop Terrace',
     summary:
-      'Transformed our Bandra Kurla Complex flagship with acoustic Rosewood private alcoves, carved walnut colonnades, and an open-sky jasmine terrace.',
+      'Expanded our flagship along 7km Stone, NH-19 Mathura-Delhi Road in Chaumuhan with acoustic Rosewood private alcoves, carved walnut colonnades, and an open-sky jasmine terrace.',
     kitchenNote: 'Intimate spaces hosting 2 to 24 guests with custom calligraphed tasting menus.',
     signatureBorn: 'Five-Course Weekend Tasting Progression',
     image: '/src/assets/images/reservation_rooftop_terrace_1797520043977.jpg',
@@ -583,7 +592,7 @@ const STORY_CHAPTERS: StoryChapter[] = [
     era: 'Chapter V · Modern Hospitality',
     title: 'Seamless In-House & Citywide Dining',
     summary:
-      'Now welcoming diners nightly across four bespoke dining spaces, weekend chef-counter tastings, and temperature-sealed gourmet deliveries across Mumbai.',
+      'Now welcoming diners nightly across four bespoke dining spaces, weekend chef-counter tastings, and temperature-sealed gourmet deliveries across Mathura & Chaumuhan.',
     kitchenNote: 'Same handmade care whether plated tableside or sealed hot for your home.',
     signatureBorn: 'Full Multi-Cuisine Heritage & Botanical Apothecary',
     image: '/src/assets/images/signature_indian_feast_1796827590765.jpg',
@@ -606,6 +615,7 @@ export function AboutStoryPage({
   onNavigate: (path: string) => void;
 }) {
   const prefersReduced = useReducedMotion();
+  const settings = useWebsiteSettings();
   const [chapterIdx, setChapterIdx] = useState(0);
   const activeChapter = STORY_CHAPTERS[chapterIdx] || STORY_CHAPTERS[0];
 
@@ -625,19 +635,40 @@ export function AboutStoryPage({
                 className="lg:col-span-6 flex flex-col justify-center space-y-6"
               >
                 <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#E6B15C]">
-                  Our Story · Est. 2016 · Mumbai
+                  Our Story · Est. 2016 · Mathura
                 </p>
                 <h1 className="font-luxury text-4xl leading-[1.08] text-[#F6EFE4] text-balance sm:text-5xl xl:text-[56px]">
                   Built around{' '}
                   <span className="italic font-normal text-[#E6B15C]">patience</span>, whole spices &amp; world craft.
                 </h1>
                 <p className="text-sm leading-relaxed text-[#F6EFE4]/80 sm:text-base max-w-xl">
-                  ÉLÉGANCE RESTAURANT began as an intimate 32-seat candlelit dining room dedicated to
-                  two timeless ideas: never rush a reduction, and always treat every guest like
-                  family. Today, our kitchen unites charcoal-roasted Indian heritage dishes,
-                  wood-fired Neapolitan sourdoughs, blazing Asian woks, and contemporary global
-                  plates.
+                  {settings.aboutStory?.trim() ||
+                    'ÉLÉGANCE RESTAURANT began as an intimate 32-seat candlelit dining room dedicated to two timeless ideas: never rush a reduction, and always treat every guest like family. Today, our kitchen unites charcoal-roasted Indian heritage dishes, wood-fired Neapolitan sourdoughs, blazing Asian woks, and contemporary global plates.'}
                 </p>
+                {(settings.aboutMission?.trim() || settings.aboutVision?.trim()) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 text-xs">
+                    {settings.aboutMission?.trim() && (
+                      <div className="rounded-2xl border border-[#E6B15C]/25 bg-white/5 p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#E6B15C]">
+                          Our Mission
+                        </div>
+                        <p className="mt-1 text-[#F6EFE4]/80 leading-relaxed">
+                          {settings.aboutMission.trim()}
+                        </p>
+                      </div>
+                    )}
+                    {settings.aboutVision?.trim() && (
+                      <div className="rounded-2xl border border-[#E6B15C]/25 bg-white/5 p-3">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-[#E6B15C]">
+                          Our Vision
+                        </div>
+                        <p className="mt-1 text-[#F6EFE4]/80 leading-relaxed">
+                          {settings.aboutVision.trim()}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-3.5 pt-1">
                   <button
                     type="button"
@@ -678,7 +709,7 @@ export function AboutStoryPage({
                     <span className="font-luxury text-base text-[#E6B15C]">
                       32 Original Tables · 10 Years of Craft
                     </span>
-                    <span className="text-[11px] text-[#F6EFE4]/75">Bandra Kurla Complex</span>
+                    <span className="text-[11px] text-[#F6EFE4]/75">NH-19, Chaumuhan, Mathura</span>
                   </div>
                 </div>
               </motion.div>
@@ -1386,111 +1417,7 @@ export function ChefsPage({
   );
 }
 
-export function OffersPage({
-  user,
-  onNavigate,
-}: {
-  user: UserProfile | null;
-  onNavigate: (path: string) => void;
-}) {
-  const { setCouponCode, setCartOpen } = useCart();
-  const [offers, setOffers] = useState<EleganceOffer[]>([]);
-  const [copied, setCopied] = useState<string | null>(null);
-
-  useEffect(() => {
-    apiRequest<{ offers: EleganceOffer[] }>('/api/menu')
-      .then((res) => setOffers(res.offers || []))
-      .catch(() => setOffers([]));
-  }, []);
-
-  return (
-    <div className="min-h-screen bg-[#F6EFE4] text-[#2B1710] flex flex-col">
-      <EleganceHeader currentPath="/offers" user={user} onNavigate={onNavigate} />
-
-      <main className="flex-1 pt-24 pb-20 px-4 sm:px-6 lg:px-8">
-        <div className="mx-auto max-w-6xl">
-          <div className="max-w-2xl">
-            <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#B4532A]">
-              Privileges &amp; Dining Combos
-            </p>
-            <h1 className="mt-2 font-editorial text-4xl text-[#2B1710] sm:text-5xl">
-              Exclusive Restaurant Offers
-            </h1>
-            <p className="mt-3 text-sm text-[#2B1710]/75 sm:text-base">
-              Apply seasonal coupon codes directly to your cart or enjoy curated family tasting combinations.
-            </p>
-          </div>
-
-          <div className="mt-10 grid grid-cols-1 gap-6 md:grid-cols-3">
-            {offers.map((off) => (
-              <div
-                key={off.id}
-                className="soft-card rounded-3xl border border-[#2B1710]/12 bg-[#FAF5ED] p-6 flex flex-col justify-between"
-              >
-                <div>
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B4532A]/12 px-3 py-1 text-xs font-semibold text-[#B4532A]">
-                    <Tag className="h-3.5 w-3.5" /> Active Coupon
-                  </span>
-                  <h2 className="mt-4 font-editorial text-2xl text-[#2B1710]">
-                    {off.discount_type === 'PERCENT'
-                      ? `${off.discount_value}% Off Your Order`
-                      : `${formatInr(off.discount_value)} Flat Savings`}
-                  </h2>
-                  <p className="mt-2 text-xs text-[#2B1710]/70">
-                    Minimum order {formatInr(off.min_order_paise)}
-                    {off.max_discount_paise ? ` · Up to ${formatInr(off.max_discount_paise)} off` : ''}
-                  </p>
-                </div>
-
-                <div className="mt-6 flex items-center justify-between gap-3 border-t border-[#2B1710]/10 pt-4">
-                  <span className="font-mono text-sm font-bold text-[#E6B15C] bg-[#2B1710] px-3.5 py-1.5 rounded-xl">
-                    {off.code}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCouponCode(off.code);
-                      setCopied(off.code);
-                      setCartOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-[#B4532A] px-4 py-2 text-xs font-semibold text-[#F6EFE4] hover:bg-[#933F1D] cursor-pointer"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    <span>{copied === off.code ? 'Applied' : 'Use Code'}</span>
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="mt-12 rounded-3xl bg-[#2B1710] p-8 text-[#F6EFE4] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
-            <div>
-              <div className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#E6B15C]">
-                <Sparkles className="h-4 w-4" /> Chef&apos;s Family Tasting Menu
-              </div>
-              <h3 className="mt-2 font-editorial text-2xl sm:text-3xl">
-                Ready to Order Your Feast?
-              </h3>
-              <p className="mt-1 text-xs text-[#F6EFE4]/75 sm:text-sm">
-                Complimentary doorstep delivery on all orders above ₹799.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('/menu')}
-              className="inline-flex items-center gap-2 rounded-full bg-[#E6B15C] px-6 py-3 text-xs font-bold text-[#2B1710] cursor-pointer"
-            >
-              <span>Order From Menu</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-      </main>
-
-      <EleganceFooter onNavigate={onNavigate} />
-    </div>
-  );
-}
+export { OffersPage } from './OffersPage';
 
 const REVIEW_DISH_SUGGESTIONS = [
   'Royal Saffron Dum Biryani',
@@ -1529,12 +1456,22 @@ export function ReviewsPage({
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
-  useEffect(() => {
+  const loadReviews = useCallback((silent = false) => {
     apiRequest<{ reviews: EleganceReview[] }>('/api/menu')
       .then((res) => setReviews(res.reviews || []))
-      .catch(() => setReviews([]))
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!silent) setReviews([]);
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   }, []);
+
+  useEffect(() => {
+    loadReviews(false);
+  }, [loadReviews]);
+
+  usePublicStorefrontSync(['review.updated'], () => loadReviews(true));
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -1593,7 +1530,7 @@ export function ReviewsPage({
                 className="lg:col-span-7 space-y-4"
               >
                 <p className="text-xs font-semibold uppercase tracking-[0.24em] text-[#E6B15C]">
-                  Dining Feedback · Bandra Kurla Complex
+                  Dining Feedback · Mathura Flagship
                 </p>
                 <h1 className="font-luxury text-4xl leading-[1.08] text-[#F6EFE4] text-balance sm:text-5xl xl:text-[54px]">
                   Reflections From Our{' '}
@@ -1889,6 +1826,7 @@ export function ContactPage({
   user: UserProfile | null;
   onNavigate: (path: string) => void;
 }) {
+  const settings = useWebsiteSettings();
   const [name, setName] = useState(user?.full_name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState('');
@@ -1948,7 +1886,7 @@ export function ContactPage({
                 <div>
                   <div className="font-bold text-sm">Address</div>
                   <div className="text-xs text-[#2B1710]/75">
-                    Level 2, Bandra Kurla Complex, Mumbai 400051
+                    {settings.address}
                   </div>
                 </div>
               </div>
@@ -1957,34 +1895,54 @@ export function ContactPage({
                 <div>
                   <div className="font-bold text-sm">Opening Hours</div>
                   <div className="text-xs text-[#2B1710]/75">
-                    Mon–Thu: 12:00 PM – 11:00 PM · Fri–Sun: 12:00 PM – 12:00 AM
+                    Mon–Thu: {settings.openingHours.monThu} · Fri–Sun: {settings.openingHours.friSun}
                   </div>
                 </div>
               </div>
               <div className="flex items-start gap-3">
                 <Phone className="h-5 w-5 text-[#B4532A] shrink-0 mt-0.5" />
                 <div>
-                  <div className="font-bold text-sm">Concierge Desk &amp; WhatsApp</div>
-                  <div className="text-xs text-[#2B1710]/75">+91 22 4000 1122 · +91 98200 11223</div>
+                  <div className="font-bold text-sm">Contact Phone &amp; WhatsApp</div>
+                  <div className="text-xs text-[#2B1710]/75">
+                    <a
+                      href={`tel:${settings.phone.replace(/\s+/g, '')}`}
+                      className="font-semibold hover:text-[#B4532A]"
+                    >
+                      {settings.phone}
+                    </a>{' '}
+                    · {settings.whatsapp}
+                  </div>
                 </div>
               </div>
               <div className="flex items-start gap-3">
                 <Mail className="h-5 w-5 text-[#B4532A] shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-sm">Email</div>
-                  <div className="text-xs text-[#2B1710]/75">concierge@elegancerestaurant.in</div>
+                  <a
+                    href={`mailto:${settings.email}`}
+                    className="text-xs text-[#2B1710]/75 font-semibold hover:text-[#B4532A] break-all"
+                  >
+                    {settings.email}
+                  </a>
                 </div>
               </div>
 
               <div className="pt-2 flex flex-wrap gap-2.5">
                 <a
-                  href="https://wa.me/919820011223"
+                  href={`https://wa.me/${settings.whatsapp.replace(/\D/g, '') || '919693533817'}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 rounded-full bg-emerald-700 px-5 py-2.5 text-xs font-semibold text-white hover:bg-emerald-800"
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
                   <span>WhatsApp Concierge</span>
+                </a>
+                <a
+                  href={`mailto:${settings.email}`}
+                  className="inline-flex items-center gap-2 rounded-full border border-[#2B1710]/20 bg-white px-5 py-2.5 text-xs font-semibold text-[#2B1710] hover:border-[#B4532A] hover:text-[#B4532A]"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  <span>Email {settings.email}</span>
                 </a>
                 <button
                   type="button"
@@ -1994,6 +1952,10 @@ export function ContactPage({
                   Book a Table
                 </button>
               </div>
+              <div className="pt-2 border-t border-[#2B1710]/10 text-[11px] text-[#2B1710]/65">
+                Website Created by <strong className="text-[#2B1710]">Krishna Kumar</strong> · Direct Contact:{' '}
+                <span className="font-mono">{settings.phone}</span> · {settings.email}
+              </div>
             </div>
 
             {/* Map Location Card */}
@@ -2002,13 +1964,13 @@ export function ContactPage({
               className="overflow-hidden rounded-3xl border border-[#2B1710]/12 bg-[#2B1710] text-[#F6EFE4] p-6"
             >
               <div className="text-xs font-semibold uppercase tracking-[0.2em] text-[#E6B15C]">
-                BKC Dining District
+                NH-19 Mathura-Delhi Highway
               </div>
               <div className="mt-1 font-editorial text-xl">
-                Valet Parking &amp; Ground Courtyard Entrance
+                Valet Parking &amp; Highway Courtyard Entrance
               </div>
               <p className="mt-1 text-xs text-[#F6EFE4]/75">
-                Located opposite Jio World Plaza promenade, Bandra East. Complimentary valet every evening.
+                {settings.address}. Easy NH-19 access with complimentary valet every evening.
               </p>
             </div>
           </div>

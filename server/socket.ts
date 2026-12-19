@@ -1,11 +1,71 @@
+import type { Express, Request, Response } from 'express';
 import type { Server as HttpServer } from 'node:http';
 import crypto from 'node:crypto';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import { db } from './db.ts';
-import { hashValue, verifySessionToken } from './security.ts';
+import { hashValue, parseCookies, verifySessionToken } from './security.ts';
 
 let ioInstance: SocketIOServer | null = null;
 const userSocketMap = new Map<string, Set<string>>();
+const publicSseClients = new Set<Response>();
+const PUBLIC_STOREFRONT_EVENTS = new Set([
+  'menu.updated',
+  'offers.updated',
+  'gallery.updated',
+  'review.updated',
+  'website.updated',
+]);
+
+export function emitPublicStorefrontEvent(eventName: string, payload: Record<string, unknown> = {}): void {
+  if (publicSseClients.size === 0) return;
+  const line = `event: storefront\ndata: ${JSON.stringify({ eventName, at: new Date().toISOString(), ...payload })}\n\n`;
+  for (const res of publicSseClients) {
+    try {
+      res.write(line);
+    } catch {
+      publicSseClients.delete(res);
+    }
+  }
+}
+
+export function registerPublicEventsRoute(app: Express): void {
+  app.get('/api/public/events', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    if (publicSseClients.size >= 250) {
+      const oldest = publicSseClients.values().next().value;
+      if (oldest) {
+        try {
+          oldest.end();
+        } catch {
+          // ignore
+        }
+        publicSseClients.delete(oldest);
+      }
+    }
+
+    publicSseClients.add(res);
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(': ping\n\n');
+      } catch {
+        clearInterval(keepAlive);
+        publicSseClients.delete(res);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      publicSseClients.delete(res);
+    });
+  });
+}
 
 export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
@@ -17,8 +77,13 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
   });
 
   io.use((socket, next) => {
-    const authToken = (socket.handshake.auth?.token as string | undefined) || '';
-    const guestSessionId = (socket.handshake.auth?.guestSessionId as string | undefined) || '';
+    const cookies = parseCookies(socket.handshake.headers.cookie);
+    const authToken =
+      (socket.handshake.auth?.token as string | undefined) || cookies.sanju_session || '';
+    const guestSessionId =
+      (socket.handshake.auth?.guestSessionId as string | undefined) ||
+      cookies.sanju_guest_session ||
+      '';
     const kitchenDeviceCode = (socket.handshake.auth?.kitchenDeviceToken as string | undefined) || '';
 
     // 1. Staff / Owner / SuperAdmin Bearer Token
@@ -188,6 +253,9 @@ export function emitRealtimeEvent(restaurantId: string, room: string, eventName:
   }
   if (ioInstance) {
     ioInstance.to(room).emit(eventName, { eventId, ...((payload as Record<string, unknown>) || {}) });
+  }
+  if (PUBLIC_STOREFRONT_EVENTS.has(eventName)) {
+    emitPublicStorefrontEvent(eventName);
   }
 }
 

@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { CartProvider } from './components/CartContext';
+import { AuthSessionProvider, needsCustomerAuthOrProfile } from './lib/authContext';
 import { EleganceCartDrawer } from './components/elegance/EleganceCartDrawer';
 import { apiRequest } from './lib/api';
 import { AdminRestaurantDashboard } from './pages/AdminRestaurantDashboard';
@@ -48,12 +49,49 @@ function getCurrentLocation(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+function isPublicFreeRoute(pathname: string): boolean {
+  if (pathname === '/' || pathname === '/seoul-street' || pathname === '/seoul-street.html') {
+    return true;
+  }
+  if (pathname.startsWith('/legal/') || pathname.startsWith('/q/')) {
+    return true;
+  }
+  if (
+    [
+      '/login',
+      '/register',
+      '/signup',
+      '/forgot-password',
+      '/verify-email',
+      '/profile-setup',
+      '/auth',
+      '/onboarding',
+      '/admin/login',
+      '/admin-login',
+      '/owner',
+      '/manager',
+      '/admin-panel',
+      '/sanju-owner',
+      '/sanju-manager',
+      '/kitchen',
+      '/staff',
+      '/pos',
+      '/super-admin',
+    ].includes(pathname) ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/')
+  ) {
+    return true;
+  }
+  return false;
+}
+
 function AppRouter() {
   const [locationUrl, setLocationUrl] = useState<string>(() => getCurrentLocation());
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authLoaded, setAuthLoaded] = useState(false);
 
-  const navigate = useCallback((to: string) => {
+  const rawNavigate = useCallback((to: string) => {
     const normalized = to.startsWith('/') ? to : `/${to}`;
     if (
       normalized === '/seoul-street' ||
@@ -84,6 +122,28 @@ function AppRouter() {
     setLocationUrl(pathPart || '/');
   }, []);
 
+  const navigate = useCallback(
+    (to: string) => {
+      const normalized = to.startsWith('/') ? to : `/${to}`;
+      const targetUrl = new URL(normalized, 'https://sanju.local');
+      const targetPathname = targetUrl.pathname.replace(/\/+$/, '') || '/';
+
+      if (isPublicFreeRoute(targetPathname)) {
+        rawNavigate(normalized);
+        return;
+      }
+
+      if (needsCustomerAuthOrProfile(user)) {
+        const authTarget = !user ? '/login' : '/profile-setup';
+        rawNavigate(`${authTarget}?next=${encodeURIComponent(normalized)}`);
+        return;
+      }
+
+      rawNavigate(normalized);
+    },
+    [rawNavigate, user]
+  );
+
   useEffect(() => {
     const onPopState = () => setLocationUrl(getCurrentLocation());
     window.addEventListener('popstate', onPopState);
@@ -105,9 +165,33 @@ function AppRouter() {
   const activeRestaurantId =
     queryRestaurantId || user?.memberships?.[0]?.restaurantId || 'rest_royal_bites';
 
+  const needsCustomerGateOnCurrentRoute =
+    !isPublicFreeRoute(pathname) && authLoaded && needsCustomerAuthOrProfile(user);
+
+  useEffect(() => {
+    if (!needsCustomerGateOnCurrentRoute) return;
+    const authTarget = !user ? '/login' : '/profile-setup';
+    const nextUrl = `${authTarget}?next=${encodeURIComponent(locationUrl)}`;
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({}, '', nextUrl);
+    }
+    setLocationUrl(nextUrl);
+  }, [needsCustomerGateOnCurrentRoute, user, locationUrl]);
+
   let pageView: React.ReactNode;
 
-  if (pathname === '/') {
+  if (!isPublicFreeRoute(pathname) && !authLoaded) {
+    pageView = <div className="min-h-screen bg-[#F6EFE4]" />;
+  } else if (needsCustomerGateOnCurrentRoute) {
+    pageView = (
+      <EleganceAuthPages
+        view={!user ? 'login' : 'profile-setup'}
+        user={user}
+        onUserChange={setUser}
+        onNavigate={rawNavigate}
+      />
+    );
+  } else if (pathname === '/') {
     pageView = <LandingPage user={user} onNavigate={navigate} />;
   } else if (pathname === '/about') {
     pageView = <AboutStoryPage user={user} onNavigate={navigate} />;
@@ -297,7 +381,7 @@ function AppRouter() {
           view={authView}
           user={user}
           onUserChange={setUser}
-          onNavigate={navigate}
+          onNavigate={rawNavigate}
           initialToken={tokenParam}
         />
       );
@@ -393,10 +477,10 @@ function AppRouter() {
   }
 
   return (
-    <>
+    <AuthSessionProvider user={user}>
       {pageView}
       <EleganceCartDrawer onNavigate={navigate} />
-    </>
+    </AuthSessionProvider>
   );
 }
 

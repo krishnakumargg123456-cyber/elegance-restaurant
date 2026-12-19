@@ -26,16 +26,11 @@ export function useSanjuSocket(opts: {
     const guestSessionId = getGuestSessionId();
     const kitchenDeviceToken = getKitchenDeviceToken();
 
-    if (!token && !guestSessionId && !kitchenDeviceToken) {
-      setConnected(false);
-      setStatus('offline');
-      return;
-    }
-
     setStatus('reconnecting');
     const socket = io({
       path: '/socket.io',
       transports: ['websocket', 'polling'],
+      withCredentials: true,
       auth: {
         token: token || undefined,
         guestSessionId: guestSessionId || undefined,
@@ -96,6 +91,10 @@ export function useSanjuSocket(opts: {
       'reservation.updated',
       'inventory.updated',
       'menu.updated',
+      'offers.updated',
+      'gallery.updated',
+      'website.updated',
+      'newsletter.updated',
       'review.updated',
       'customer_request.updated',
       'notification.created',

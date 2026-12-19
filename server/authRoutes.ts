@@ -64,11 +64,36 @@ function parseDeviceLabel(ua: string | undefined): string {
   return 'API / Browser Client';
 }
 
+export const SESSION_COOKIE_NAME = 'sanju_session';
+
+export function setSessionCookie(res: Response, token: string, rememberMe = false): void {
+  const cfg = getGlobalSecurityConfig();
+  const baseSeconds = Math.max(3600, Math.round(cfg.sessionDurationHours * 3600));
+  const maxAgeSeconds = rememberMe ? 7 * 24 * 3600 : baseSeconds;
+  res.cookie(SESSION_COOKIE_NAME, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: maxAgeSeconds * 1000,
+  });
+}
+
+export function clearSessionCookie(res: Response): void {
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+  });
+}
+
 export function createUserSession(
   userId: string,
   req: Request,
   mfaVerified: boolean,
-  rememberMe = false
+  rememberMe = false,
+  res?: Response
 ): { token: string; sessionId: string } {
   const cfg = getGlobalSecurityConfig();
   const baseSeconds = Math.max(3600, Math.round(cfg.sessionDurationHours * 3600));
@@ -87,6 +112,9 @@ export function createUserSession(
   }
 
   const token = signSessionToken({ sub: userId, mfaVerified, sessionId: jti }, ttlSeconds);
+  if (res) {
+    setSessionCookie(res, token, rememberMe);
+  }
   return { token, sessionId: jti };
 }
 
@@ -122,7 +150,8 @@ export function logSecurityEvent(params: {
 export function extractBearerToken(req: Request): string {
   const header = req.headers.authorization || '';
   if (header.startsWith('Bearer ')) return header.slice(7).trim();
-  return '';
+  const cookies = parseCookies(req.headers.cookie);
+  return cookies[SESSION_COOKIE_NAME] || '';
 }
 
 export function getGuestSessionIdFromReq(req: Request): string {
@@ -516,7 +545,7 @@ export function registerAuthRoutes(app: Express): void {
       ).run(`aud_${crypto.randomBytes(8).toString('hex')}`, userId, userId);
     })();
 
-    const { token } = createUserSession(userId, req, false);
+    const { token } = createUserSession(userId, req, false, false, res);
     logSecurityEvent({ userId, email: normalizedEmail, eventType: 'SUPER_ADMIN_CLAIMED', severity: 'INFO', req });
     res.status(201).json({
       token,
@@ -574,6 +603,7 @@ export function registerAuthRoutes(app: Express): void {
     })();
 
     const token = signSessionToken({ sub: userId, mfaVerified: false });
+    setSessionCookie(res, token, false);
     res.status(201).json({
       token,
       user: buildUserProfileResponse(userId),
@@ -677,7 +707,7 @@ export function registerAuthRoutes(app: Express): void {
       ).run(`aud_${crypto.randomBytes(6).toString('hex')}`, userId, userId);
     })();
 
-    const { token } = createUserSession(userId, req, false);
+    const { token } = createUserSession(userId, req, false, false, res);
     logSecurityEvent({ userId, email: normalizedEmail, eventType: 'CUSTOMER_REGISTERED', severity: 'INFO', req });
     const isSandbox = process.env.NODE_ENV !== 'production';
     res.status(201).json({
@@ -776,7 +806,7 @@ export function registerAuthRoutes(app: Express): void {
     }
 
     db.prepare(`UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now') WHERE id = ?`).run(user.id);
-    const { token } = createUserSession(user.id, req, Boolean(user.mfa_enabled), Boolean(parsed.data.rememberMe));
+    const { token } = createUserSession(user.id, req, Boolean(user.mfa_enabled), Boolean(parsed.data.rememberMe), res);
     logSecurityEvent({ userId: user.id, email: user.email, eventType: 'LOGIN_SUCCESS', severity: 'INFO', req });
     res.json({
       token,
@@ -789,6 +819,7 @@ export function registerAuthRoutes(app: Express): void {
     if (req.tokenPayload?.sessionId) {
       db.prepare(`UPDATE admin_sessions SET is_revoked = 1 WHERE token_jti = ?`).run(req.tokenPayload.sessionId);
     }
+    clearSessionCookie(res);
     res.json({ ok: true });
   });
 
@@ -861,7 +892,7 @@ export function registerAuthRoutes(app: Express): void {
       );
     })();
 
-    const { token } = createUserSession(row.user_id, req, false);
+    const { token } = createUserSession(row.user_id, req, false, false, res);
     logSecurityEvent({ userId: row.user_id, email: row.new_email || row.current_email, eventType: `OWNER_${row.purpose}_COMPLETED`, severity: 'INFO', req });
     res.json({
       ok: true,
@@ -946,7 +977,7 @@ export function registerAuthRoutes(app: Express): void {
     }
 
     db.prepare(`UPDATE users SET mfa_enabled = 1, updated_at = datetime('now') WHERE id = ?`).run(req.authUser!.id);
-    const { token } = createUserSession(req.authUser!.id, req, true);
+    const { token } = createUserSession(req.authUser!.id, req, true, false, res);
     logSecurityEvent({ userId: req.authUser!.id, email: req.authUser!.email, eventType: 'MFA_VERIFIED', severity: 'INFO', req });
     res.json({
       token,
@@ -1094,6 +1125,7 @@ export function registerAuthRoutes(app: Express): void {
     })();
 
     const token = signSessionToken({ sub: userId, mfaVerified: false });
+    setSessionCookie(res, token, false);
     res.json({
       token,
       user: buildUserProfileResponse(userId),
@@ -1177,7 +1209,7 @@ export function registerAuthRoutes(app: Express): void {
       }
     })();
 
-    const { token } = createUserSession(userId, req, false);
+    const { token } = createUserSession(userId, req, false, false, res);
     logSecurityEvent({ userId, email, eventType: 'GOOGLE_SIGNIN', severity: 'INFO', req });
     res.json({
       token,
@@ -1217,6 +1249,10 @@ export function registerAuthRoutes(app: Express): void {
         clerkUser.username ||
         email?.split('@')[0] ||
         'SANJU User';
+      const googleAvatar =
+        typeof clerkUser.imageUrl === 'string' && clerkUser.imageUrl.startsWith('http')
+          ? clerkUser.imageUrl.slice(0, 500)
+          : null;
 
       let userRow = db
         .prepare(`SELECT id, mfa_enabled, status, COALESCE(is_active, 1) as is_active, anonymized_at FROM users WHERE clerk_user_id = ?`)
@@ -1227,8 +1263,22 @@ export function registerAuthRoutes(app: Express): void {
           .prepare(`SELECT id, mfa_enabled, status, COALESCE(is_active, 1) as is_active, anonymized_at FROM users WHERE email = ?`)
           .get(email) as { id: string; mfa_enabled: number; status: string; is_active: number; anonymized_at: string | null } | undefined;
         if (userRow) {
-          db.prepare(`UPDATE users SET clerk_user_id = ?, email_verified = 1, updated_at = datetime('now') WHERE id = ?`).run(clerkUserId, userRow.id);
+          db.prepare(
+            `UPDATE users
+             SET clerk_user_id = ?,
+                 email_verified = 1,
+                 avatar_url = COALESCE(NULLIF(avatar_url, ''), ?),
+                 updated_at = datetime('now')
+             WHERE id = ?`
+          ).run(clerkUserId, googleAvatar, userRow.id);
         }
+      } else if (userRow && googleAvatar) {
+        db.prepare(
+          `UPDATE users
+           SET avatar_url = COALESCE(NULLIF(avatar_url, ''), ?),
+               updated_at = datetime('now')
+           WHERE id = ?`
+        ).run(googleAvatar, userRow.id);
       }
 
       let userId = userRow?.id || '';
@@ -1245,9 +1295,9 @@ export function registerAuthRoutes(app: Express): void {
         userId = `usr_${crypto.randomBytes(8).toString('hex')}`;
         db.transaction(() => {
           db.prepare(
-            `INSERT INTO users (id, clerk_user_id, email, full_name, role, permissions_json, is_active, email_verified)
-             VALUES (?, ?, ?, ?, 'CUSTOMER', '[]', 1, 1)`
-          ).run(userId, clerkUserId, email, fullName);
+            `INSERT INTO users (id, clerk_user_id, email, full_name, avatar_url, role, permissions_json, is_active, email_verified)
+             VALUES (?, ?, ?, ?, ?, 'CUSTOMER', '[]', 1, 1)`
+          ).run(userId, clerkUserId, email, fullName, googleAvatar);
           db.prepare(`INSERT INTO customers (id, user_id, name) VALUES (?, ?, ?)`).run(
             `cus_${crypto.randomBytes(8).toString('hex')}`,
             userId,
@@ -1261,7 +1311,7 @@ export function registerAuthRoutes(app: Express): void {
         })();
       }
 
-      const { token } = createUserSession(userId, req, Boolean(userRow?.mfa_enabled));
+      const { token } = createUserSession(userId, req, Boolean(userRow?.mfa_enabled), false, res);
       logSecurityEvent({ userId, email, eventType: 'CLERK_OAUTH_LOGIN', severity: 'INFO', req });
       res.json({
         token,

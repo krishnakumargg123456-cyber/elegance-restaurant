@@ -184,6 +184,10 @@ export function EleganceAdminDashboard({
         eventName === 'table.status.changed' ||
         eventName === 'inventory.updated' ||
         eventName === 'menu.updated' ||
+        eventName === 'offers.updated' ||
+        eventName === 'gallery.updated' ||
+        eventName === 'website.updated' ||
+        eventName === 'newsletter.updated' ||
         eventName === 'review.updated' ||
         eventName === 'customer_request.updated' ||
         eventName === 'notification.created' ||

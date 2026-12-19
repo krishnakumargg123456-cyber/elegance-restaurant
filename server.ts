@@ -5,7 +5,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { createServer as createViteServer } from 'vite';
 import { initDatabase } from './server/db.ts';
-import { initSocketServer } from './server/socket.ts';
+import { initSocketServer, registerPublicEventsRoute } from './server/socket.ts';
 import { registerAuthRoutes, requireOriginOnCookieMutation } from './server/authRoutes.ts';
 import { registerGuestRoutes } from './server/guestRoutes.ts';
 import { registerOpsRoutes } from './server/opsRoutes.ts';
@@ -42,6 +42,7 @@ async function startServer(): Promise<void> {
   registerOwnerRoutes(app);
   registerManagerRoutes(app);
   registerRestaurantRoutes(app);
+  registerPublicEventsRoute(app);
 
   app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     const message = err instanceof Error ? err.message : 'Internal server error';
