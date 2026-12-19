@@ -12,7 +12,9 @@ export function getSessionSecret(): string {
 
   const baseDir = process.env.SANJU_DB_PATH
     ? path.dirname(path.resolve(process.env.SANJU_DB_PATH))
-    : process.cwd();
+    : process.env.VERCEL === '1'
+      ? '/tmp'
+      : process.cwd();
   const secretFile = path.join(baseDir, '.sanju-secret');
 
   try {

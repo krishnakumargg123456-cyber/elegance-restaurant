@@ -5,10 +5,16 @@ import { decryptSecret, encryptSecret, hashPassword } from './security.ts';
 
 const DB_PATH = process.env.SANJU_DB_PATH
   ? path.resolve(process.env.SANJU_DB_PATH)
-  : path.resolve(process.cwd(), 'sanju.db');
+  : process.env.VERCEL === '1'
+    ? path.resolve('/tmp', 'sanju.db')
+    : path.resolve(process.cwd(), 'sanju.db');
 export const db = new Database(DB_PATH);
 
-db.pragma('journal_mode = WAL');
+try {
+  db.pragma('journal_mode = WAL');
+} catch {
+  // Some ephemeral serverless filesystems do not support WAL
+}
 db.pragma('foreign_keys = ON');
 
 export function initDatabase(): void {
@@ -925,6 +931,21 @@ export function initDatabase(): void {
       category TEXT NOT NULL DEFAULT 'GENERAL',
       is_read INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS whatsapp_alert_config (
+      restaurant_id TEXT PRIMARY KEY REFERENCES restaurants(id) ON DELETE CASCADE,
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      provider TEXT NOT NULL DEFAULT 'CALLMEBOT' CHECK(provider IN ('CALLMEBOT', 'WEBHOOK', 'META_CLOUD')),
+      owner_phone TEXT NOT NULL DEFAULT '+919693533817',
+      callmebot_apikey_enc TEXT,
+      webhook_url_enc TEXT,
+      meta_token_enc TEXT,
+      meta_phone_id TEXT,
+      notify_on_signup INTEGER NOT NULL DEFAULT 1,
+      notify_on_login INTEGER NOT NULL DEFAULT 1,
+      notify_on_order INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
     CREATE INDEX IF NOT EXISTS idx_orders_rest_status ON orders(restaurant_id, status);

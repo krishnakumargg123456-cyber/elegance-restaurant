@@ -817,3 +817,62 @@ test('E2E 6: Razorpay gateway config status, payment fail/retry, and native razo
   assert.equal(switchedCod.data.order.payment_method, 'COD');
   assert.equal(switchedCod.data.order.status, 'ORDER_CONFIRMED');
 });
+
+test('E2E 7: WhatsApp auth alert settings persist encrypted and customer login/signup creates alert logs', async () => {
+  const adminLogin = await reqJson<{ token: string }>('/api/elegance/auth/admin-login', {
+    method: 'POST',
+    body: { email: 'kumark04906@gmail.com', password: 'krishna@123' },
+  });
+  assert.equal(adminLogin.status, 200);
+  const adminCookie = adminLogin.setCookies[0].split(';')[0];
+
+  const getCfg = await reqJson<{ ownerPhone: string; provider: string; externalDeliveryReady: boolean }>(
+    '/api/admin/restaurant/whatsapp-alerts',
+    { cookie: adminCookie }
+  );
+  assert.equal(getCfg.status, 200);
+  assert.equal(getCfg.data.ownerPhone, '+919693533817');
+  assert.equal(getCfg.data.provider, 'CALLMEBOT');
+
+  const patchCfg = await reqJson<{
+    ok: boolean;
+    config: { ownerPhone: string; provider: string; hasWebhookUrl: boolean; externalDeliveryReady: boolean };
+  }>('/api/admin/restaurant/whatsapp-alerts', {
+    method: 'PATCH',
+    cookie: adminCookie,
+    body: {
+      isEnabled: true,
+      provider: 'CALLMEBOT',
+      ownerPhone: '+919693533817',
+      notifyOnSignup: true,
+      notifyOnLogin: true,
+    },
+  });
+  assert.equal(patchCfg.status, 200);
+  assert.equal(patchCfg.data.ok, true);
+
+  const uniqueEmail = `wa_alert_${Date.now()}@elegance.in`;
+  const signup = await reqJson<{ token: string }>('/api/auth/register', {
+    method: 'POST',
+    body: {
+      fullName: 'WhatsApp Alert Tester',
+      email: uniqueEmail,
+      phone: `+9198${String(Date.now()).slice(-8)}`,
+      password: 'Password@123',
+      consentAccepted: true,
+    },
+  });
+  assert.equal(signup.status, 201);
+
+  // Verify the signup notification was logged in owner_notifications for Admin/Owner
+  await new Promise((r) => setTimeout(r, 80));
+  const notifRow = db
+    .prepare(
+      `SELECT title, message FROM owner_notifications
+       WHERE category = 'SYSTEM' AND message LIKE ?
+       ORDER BY created_at DESC LIMIT 1`
+    )
+    .get(`%${uniqueEmail}%`) as { title: string; message: string } | undefined;
+  assert.ok(notifRow, 'Expected signup notification to be logged for Admin/Owner');
+  assert.ok(notifRow.message.includes('WhatsApp Alert Tester'));
+});

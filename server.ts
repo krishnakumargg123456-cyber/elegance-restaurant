@@ -4,50 +4,11 @@ import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
 import { createServer as createViteServer } from 'vite';
-import { initDatabase } from './server/db.ts';
-import { initSocketServer, registerPublicEventsRoute } from './server/socket.ts';
-import { registerAuthRoutes, requireOriginOnCookieMutation } from './server/authRoutes.ts';
-import { registerGuestRoutes } from './server/guestRoutes.ts';
-import { registerOpsRoutes } from './server/opsRoutes.ts';
-import { registerAdminRoutes } from './server/adminRoutes.ts';
-import { registerOwnerRoutes } from './server/ownerRoutes.ts';
-import { registerManagerRoutes } from './server/managerRoutes.ts';
-import { registerRestaurantRoutes } from './server/restaurantRoutes.ts';
-import { registerEleganceAuthRoutes } from './server/eleganceAuthRoutes.ts';
-import { registerEleganceDashboardRoutes } from './server/eleganceDashboardRoutes.ts';
+import { createApiApp } from './server/app.ts';
+import { initSocketServer } from './server/socket.ts';
 
 async function startServer(): Promise<void> {
-  initDatabase();
-
-  const app = express();
-  app.set('trust proxy', 1);
-
-  app.use(express.json({ limit: '2mb' }));
-  app.use('/api', requireOriginOnCookieMutation);
-
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      status: 'ok',
-      service: 'sanju-api',
-      timestamp: new Date().toISOString(),
-    });
-  });
-
-  registerAuthRoutes(app);
-  registerEleganceAuthRoutes(app);
-  registerEleganceDashboardRoutes(app);
-  registerGuestRoutes(app);
-  registerOpsRoutes(app);
-  registerAdminRoutes(app);
-  registerOwnerRoutes(app);
-  registerManagerRoutes(app);
-  registerRestaurantRoutes(app);
-  registerPublicEventsRoute(app);
-
-  app.use('/api', (err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    const message = err instanceof Error ? err.message : 'Internal server error';
-    res.status(500).json({ error: message });
-  });
+  const app = createApiApp();
 
   const server = http.createServer(app);
   initSocketServer(server);

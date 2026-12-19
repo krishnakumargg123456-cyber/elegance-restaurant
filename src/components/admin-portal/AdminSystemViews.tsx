@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, CreditCard, LogOut, Send, ShieldCheck } from 'lucide-react';
+import { BellRing, Check, CreditCard, LogOut, MessageCircle, Send, ShieldCheck } from 'lucide-react';
 import { apiRequest } from '../../lib/api';
 import type { UserProfile } from '../../types/sanju';
 import { GalleryPanel, WebsiteContentPanel } from '../dashboards/EleganceManagementPanels';
@@ -249,6 +249,22 @@ export function AdminSettingsView({
   const [savingGw, setSavingGw] = useState(false);
   const [gwMsg, setGwMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const [waProvider, setWaProvider] = useState<'CALLMEBOT' | 'WEBHOOK' | 'META_CLOUD'>('CALLMEBOT');
+  const [waPhone, setWaPhone] = useState('+919693533817');
+  const [waEnabled, setWaEnabled] = useState(true);
+  const [waNotifySignup, setWaNotifySignup] = useState(true);
+  const [waNotifyLogin, setWaNotifyLogin] = useState(true);
+  const [waNotifyOrder, setWaNotifyOrder] = useState(true);
+  const [waCallMeBotKey, setWaCallMeBotKey] = useState('');
+  const [waWebhookUrl, setWaWebhookUrl] = useState('');
+  const [waMetaToken, setWaMetaToken] = useState('');
+  const [waMetaPhoneId, setWaMetaPhoneId] = useState('');
+  const [waExternalReady, setWaExternalReady] = useState(false);
+  const [waHasKey, setWaHasKey] = useState(false);
+  const [savingWa, setSavingWa] = useState(false);
+  const [testingWa, setTestingWa] = useState(false);
+  const [waMsg, setWaMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   useEffect(() => {
     apiRequest<{
       liveConfigured: boolean;
@@ -261,7 +277,110 @@ export function AdminSettingsView({
     }>('/api/admin/restaurant/payment-gateway')
       .then((res) => setGwInfo(res))
       .catch(() => {});
+
+    apiRequest<{
+      isEnabled: boolean;
+      provider: 'CALLMEBOT' | 'WEBHOOK' | 'META_CLOUD';
+      ownerPhone: string;
+      notifyOnSignup: boolean;
+      notifyOnLogin: boolean;
+      notifyOnOrder: boolean;
+      hasCallMeBotKey: boolean;
+      hasWebhookUrl: boolean;
+      hasMetaToken: boolean;
+      metaPhoneId: string;
+      externalDeliveryReady: boolean;
+    }>('/api/admin/restaurant/whatsapp-alerts')
+      .then((wa) => {
+        setWaEnabled(wa.isEnabled);
+        setWaProvider(wa.provider);
+        setWaPhone(wa.ownerPhone || '+919693533817');
+        setWaNotifySignup(wa.notifyOnSignup);
+        setWaNotifyLogin(wa.notifyOnLogin);
+        setWaNotifyOrder(wa.notifyOnOrder);
+        setWaMetaPhoneId(wa.metaPhoneId || '');
+        setWaExternalReady(wa.externalDeliveryReady);
+        setWaHasKey(wa.hasCallMeBotKey || wa.hasWebhookUrl || wa.hasMetaToken);
+      })
+      .catch(() => {});
   }, []);
+
+  async function saveWhatsAppAlerts(e: React.FormEvent) {
+    e.preventDefault();
+    setSavingWa(true);
+    setWaMsg(null);
+    try {
+      const res = await apiRequest<{
+        ok: boolean;
+        config: { externalDeliveryReady: boolean; hasCallMeBotKey: boolean; hasWebhookUrl: boolean; hasMetaToken: boolean };
+      }>('/api/admin/restaurant/whatsapp-alerts', {
+        method: 'PATCH',
+        body: {
+          isEnabled: waEnabled,
+          provider: waProvider,
+          ownerPhone: waPhone.trim(),
+          callmebotApiKey: waCallMeBotKey.trim() || undefined,
+          webhookUrl: waWebhookUrl.trim() || undefined,
+          metaToken: waMetaToken.trim() || undefined,
+          metaPhoneId: waMetaPhoneId.trim() || undefined,
+          notifyOnSignup: waNotifySignup,
+          notifyOnLogin: waNotifyLogin,
+          notifyOnOrder: waNotifyOrder,
+        },
+      });
+      setWaCallMeBotKey('');
+      setWaWebhookUrl('');
+      setWaMetaToken('');
+      setWaExternalReady(res.config.externalDeliveryReady);
+      setWaHasKey(
+        res.config.hasCallMeBotKey || res.config.hasWebhookUrl || res.config.hasMetaToken
+      );
+      setWaMsg({
+        type: 'ok',
+        text: res.config.externalDeliveryReady
+          ? `WhatsApp Auth Alerts active for ${waPhone}.`
+          : 'Alert preferences saved (enter CallMeBot API Key or Webhook URL to send external WhatsApp messages).',
+      });
+    } catch (err) {
+      setWaMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Unable to save WhatsApp alert settings.',
+      });
+    } finally {
+      setSavingWa(false);
+    }
+  }
+
+  async function sendTestWhatsApp() {
+    setTestingWa(true);
+    setWaMsg(null);
+    try {
+      const res = await apiRequest<{ delivered: boolean; channel: string; error?: string }>(
+        '/api/admin/restaurant/whatsapp-alerts/test',
+        { method: 'POST' }
+      );
+      if (res.delivered) {
+        setWaMsg({
+          type: 'ok',
+          text: `Test WhatsApp alert delivered to ${waPhone} via ${res.channel}!`,
+        });
+      } else {
+        setWaMsg({
+          type: 'err',
+          text:
+            res.error ||
+            `Admin feed notification logged, but external WhatsApp API needs CallMeBot API Key / Webhook configuration (${res.channel}).`,
+        });
+      }
+    } catch (err) {
+      setWaMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Test alert failed.',
+      });
+    } finally {
+      setTestingWa(false);
+    }
+  }
 
   async function saveRazorpayKeys(e: React.FormEvent) {
     e.preventDefault();
@@ -456,6 +575,197 @@ export function AdminSettingsView({
             <Check className="h-3.5 w-3.5 text-[#C6A15B]" />
             <span>{savingGw ? 'Encrypting & Saving...' : 'Save Razorpay Credentials'}</span>
           </button>
+        </form>
+
+        <form
+          onSubmit={saveWhatsAppAlerts}
+          className="lg:col-span-2 rounded-2xl border border-[#E7E0D3] bg-white p-6 space-y-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-luxury text-xl text-[#111111] flex items-center gap-2">
+                <MessageCircle className="h-5 w-5 text-emerald-700" />
+                <span>WhatsApp Login &amp; Account Alerts</span>
+              </h2>
+              <p className="text-xs text-[#74785A] mt-0.5">
+                Get instant WhatsApp messages on <strong>{waPhone}</strong> whenever anyone logs in or creates an account.
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold ${
+                waExternalReady
+                  ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+              }`}
+            >
+              <BellRing className="h-3.5 w-3.5" />
+              <span>
+                {waExternalReady
+                  ? `${waProvider} Active (${waPhone})`
+                  : 'In-App Alerts Live · Add Key for WhatsApp Push'}
+              </span>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+            <div>
+              <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                Owner WhatsApp Number
+              </label>
+              <input
+                type="text"
+                required
+                value={waPhone}
+                onChange={(e) => setWaPhone(e.target.value)}
+                placeholder="+919693533817"
+                className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                WhatsApp Provider
+              </label>
+              <select
+                value={waProvider}
+                onChange={(e) =>
+                  setWaProvider(e.target.value as 'CALLMEBOT' | 'WEBHOOK' | 'META_CLOUD')
+                }
+                className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs"
+              >
+                <option value="CALLMEBOT">CallMeBot (Free Personal WhatsApp)</option>
+                <option value="WEBHOOK">Webhook (Make / Zapier / n8n / Twilio)</option>
+                <option value="META_CLOUD">Meta WhatsApp Cloud API</option>
+              </select>
+            </div>
+
+            {waProvider === 'CALLMEBOT' ? (
+              <div>
+                <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                  CallMeBot API Key {waHasKey ? '(Saved — enter to update)' : ''}
+                </label>
+                <input
+                  type="password"
+                  value={waCallMeBotKey}
+                  onChange={(e) => setWaCallMeBotKey(e.target.value)}
+                  placeholder="Enter CallMeBot API key"
+                  className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+                />
+              </div>
+            ) : waProvider === 'WEBHOOK' ? (
+              <div>
+                <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                  Webhook URL {waHasKey ? '(Saved — enter to update)' : ''}
+                </label>
+                <input
+                  type="url"
+                  value={waWebhookUrl}
+                  onChange={(e) => setWaWebhookUrl(e.target.value)}
+                  placeholder="https://hook.eu2.make.com/..."
+                  className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                  Meta Phone Number ID
+                </label>
+                <input
+                  type="text"
+                  value={waMetaPhoneId}
+                  onChange={(e) => setWaMetaPhoneId(e.target.value)}
+                  placeholder="104..."
+                  className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+                />
+              </div>
+            )}
+          </div>
+
+          {waProvider === 'META_CLOUD' && (
+            <div>
+              <label className="block text-[11px] font-medium text-[#111111] mb-1">
+                Meta Cloud Access Token {waHasKey ? '(Saved — enter to update)' : ''}
+              </label>
+              <input
+                type="password"
+                value={waMetaToken}
+                onChange={(e) => setWaMetaToken(e.target.value)}
+                placeholder="EAAG..."
+                className="w-full h-10 rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3 text-xs font-mono"
+              />
+            </div>
+          )}
+
+          {waProvider === 'CALLMEBOT' && (
+            <div className="rounded-xl border border-[#E7E0D3] bg-[#FAF8F4] px-3.5 py-2.5 text-[11px] text-[#74785A]">
+              Free 1-minute setup: Activate CallMeBot on your WhatsApp (`callmebot.com/blog/free-api-whatsapp-messages/`), paste your API Key above (or set `CALLMEBOT_APIKEY` in Vercel env), and click <strong>Send Test Message</strong>.
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-4 text-xs text-[#111111]">
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={waEnabled}
+                onChange={(e) => setWaEnabled(e.target.checked)}
+              />
+              <span>Enable Alerts</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={waNotifySignup}
+                onChange={(e) => setWaNotifySignup(e.target.checked)}
+              />
+              <span>Alert on Account Create / Google Signup</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={waNotifyLogin}
+                onChange={(e) => setWaNotifyLogin(e.target.checked)}
+              />
+              <span>Alert on Member Login</span>
+            </label>
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={waNotifyOrder}
+                onChange={(e) => setWaNotifyOrder(e.target.checked)}
+              />
+              <span>Alert on Order / UTR</span>
+            </label>
+          </div>
+
+          {waMsg && (
+            <p
+              className={`text-xs font-medium ${
+                waMsg.type === 'ok' ? 'text-emerald-700' : 'text-[#9E2A2B]'
+              }`}
+            >
+              {waMsg.text}
+            </p>
+          )}
+
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              type="submit"
+              disabled={savingWa}
+              className="inline-flex items-center gap-2 rounded-xl bg-[#111111] px-5 py-2.5 text-xs font-semibold text-[#F8F5EF] hover:bg-[#2B1710] disabled:opacity-60 cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5 text-[#C6A15B]" />
+              <span>{savingWa ? 'Saving...' : 'Save WhatsApp Alerts'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={testingWa}
+              onClick={sendTestWhatsApp}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-700/35 bg-emerald-50 px-4 py-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-60 cursor-pointer"
+            >
+              <Send className="h-3.5 w-3.5" />
+              <span>{testingWa ? 'Sending Test...' : 'Send Test WhatsApp'}</span>
+            </button>
+          </div>
         </form>
       </div>
     </div>

@@ -17,6 +17,7 @@ import {
   hashValue,
   verifyPassword,
 } from './security.ts';
+import { notifyOwnerAuthActivity } from './whatsappNotify.ts';
 
 const DEFAULT_RESTAURANT_ID = 'rest_royal_bites';
 const DEFAULT_BRANCH_ID = 'branch_rb_main';
@@ -865,9 +866,19 @@ export function registerEleganceAuthRoutes(app: Express): void {
       req: req as AuthedRequest,
     });
 
+    const adminProfile = buildUserProfileResponse(user.id);
+    notifyOwnerAuthActivity({
+      event: 'LOGIN',
+      method: `Admin Portal (${resolved.role})`,
+      userId: user.id,
+      fullName: String(adminProfile?.full_name || user.email || 'Admin'),
+      email: user.email,
+      req,
+    });
+
     res.json({
       token,
-      user: buildUserProfileResponse(user.id),
+      user: adminProfile,
       redirectTo: '/admin',
     });
   });

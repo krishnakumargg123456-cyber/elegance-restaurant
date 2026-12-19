@@ -17,6 +17,7 @@ import {
   verifyTotpCode,
 } from './security.ts';
 import { disconnectUserSockets } from './socket.ts';
+import { notifyOwnerAuthActivity } from './whatsappNotify.ts';
 
 export interface AuthUser {
   id: string;
@@ -709,6 +710,15 @@ export function registerAuthRoutes(app: Express): void {
 
     const { token } = createUserSession(userId, req, false, false, res);
     logSecurityEvent({ userId, email: normalizedEmail, eventType: 'CUSTOMER_REGISTERED', severity: 'INFO', req });
+    notifyOwnerAuthActivity({
+      event: 'SIGNUP',
+      method: 'Email Password Signup',
+      userId,
+      fullName: parsed.data.fullName.trim(),
+      email: normalizedEmail,
+      phone: normalizedPhone,
+      req,
+    });
     const isSandbox = process.env.NODE_ENV !== 'production';
     res.status(201).json({
       token,
@@ -808,9 +818,19 @@ export function registerAuthRoutes(app: Express): void {
     db.prepare(`UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login_at = datetime('now') WHERE id = ?`).run(user.id);
     const { token } = createUserSession(user.id, req, Boolean(user.mfa_enabled), Boolean(parsed.data.rememberMe), res);
     logSecurityEvent({ userId: user.id, email: user.email, eventType: 'LOGIN_SUCCESS', severity: 'INFO', req });
+    const loggedInProfile = buildUserProfileResponse(user.id);
+    notifyOwnerAuthActivity({
+      event: 'LOGIN',
+      method: 'Password Login',
+      userId: user.id,
+      fullName: String(loggedInProfile?.full_name || user.email || identifier),
+      email: user.email,
+      phone: (loggedInProfile?.phone as string | null) || null,
+      req,
+    });
     res.json({
       token,
-      user: buildUserProfileResponse(user.id),
+      user: loggedInProfile,
     });
   });
 
@@ -1126,9 +1146,19 @@ export function registerAuthRoutes(app: Express): void {
 
     const token = signSessionToken({ sub: userId, mfaVerified: false });
     setSessionCookie(res, token, false);
+    const otpProfile = buildUserProfileResponse(userId);
+    notifyOwnerAuthActivity({
+      event: 'LOGIN',
+      method: 'Mobile OTP',
+      userId,
+      fullName: String(otpProfile?.full_name || phone),
+      email: (otpProfile?.email as string | null) || null,
+      phone,
+      req,
+    });
     res.json({
       token,
-      user: buildUserProfileResponse(userId),
+      user: otpProfile,
       customerId,
     });
   });
@@ -1211,6 +1241,14 @@ export function registerAuthRoutes(app: Express): void {
 
     const { token } = createUserSession(userId, req, false, false, res);
     logSecurityEvent({ userId, email, eventType: 'GOOGLE_SIGNIN', severity: 'INFO', req });
+    notifyOwnerAuthActivity({
+      event: existing ? 'LOGIN' : 'SIGNUP',
+      method: 'Google Sign-In',
+      userId,
+      fullName: parsed.data.fullName.trim(),
+      email,
+      req,
+    });
     res.json({
       token,
       user: buildUserProfileResponse(userId),
@@ -1291,7 +1329,9 @@ export function registerAuthRoutes(app: Express): void {
         return;
       }
 
+      let isNewClerkUser = false;
       if (!userId) {
+        isNewClerkUser = true;
         userId = `usr_${crypto.randomBytes(8).toString('hex')}`;
         db.transaction(() => {
           db.prepare(
@@ -1313,9 +1353,19 @@ export function registerAuthRoutes(app: Express): void {
 
       const { token } = createUserSession(userId, req, Boolean(userRow?.mfa_enabled), false, res);
       logSecurityEvent({ userId, email, eventType: 'CLERK_OAUTH_LOGIN', severity: 'INFO', req });
+      const clerkProfile = buildUserProfileResponse(userId);
+      notifyOwnerAuthActivity({
+        event: isNewClerkUser ? 'SIGNUP' : 'LOGIN',
+        method: 'Continue with Google (Clerk)',
+        userId,
+        fullName: String(clerkProfile?.full_name || fullName),
+        email,
+        phone: (clerkProfile?.phone as string | null) || null,
+        req,
+      });
       res.json({
         token,
-        user: buildUserProfileResponse(userId),
+        user: clerkProfile,
       });
     } catch (err) {
       res.status(401).json({

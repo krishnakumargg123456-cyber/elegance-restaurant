@@ -19,6 +19,11 @@ import {
   restoreMenuStock,
   validateAndConsumeMenuStock,
 } from './unifiedOrderService.ts';
+import {
+  dispatchWhatsAppAlert,
+  getWhatsAppAlertStatus,
+  saveWhatsAppAlertConfig,
+} from './whatsappNotify.ts';
 
 const DEFAULT_RESTAURANT_ID = 'rest_royal_bites';
 const DEFAULT_BRANCH_ID = 'branch_rb_main';
@@ -1073,6 +1078,74 @@ export function registerRestaurantRoutes(app: Express): void {
         mode: updated.keyId.startsWith('rzp_live_') ? 'LIVE' : 'TEST',
         keyIdPrefix: updated.keyId.slice(0, 12),
       });
+    }
+  );
+
+  app.get(
+    '/api/admin/restaurant/whatsapp-alerts',
+    requireAuth,
+    requireEleganceStrictRole(['OWNER', 'ADMIN']),
+    (_req: EleganceAuthedRequest, res) => {
+      res.json(getWhatsAppAlertStatus(DEFAULT_RESTAURANT_ID));
+    }
+  );
+
+  app.patch(
+    '/api/admin/restaurant/whatsapp-alerts',
+    requireAuth,
+    requireEleganceStrictRole(['OWNER', 'ADMIN']),
+    (req: EleganceAuthedRequest, res) => {
+      const schema = z.object({
+        isEnabled: z.boolean().optional(),
+        provider: z.enum(['CALLMEBOT', 'WEBHOOK', 'META_CLOUD']).optional(),
+        ownerPhone: z.string().trim().min(8).max(20).optional(),
+        callmebotApiKey: z.string().trim().max(120).optional(),
+        webhookUrl: z.string().trim().max(500).optional(),
+        metaToken: z.string().trim().max(400).optional(),
+        metaPhoneId: z.string().trim().max(80).optional(),
+        notifyOnSignup: z.boolean().optional(),
+        notifyOnLogin: z.boolean().optional(),
+        notifyOnOrder: z.boolean().optional(),
+      });
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: parsed.error.issues[0]?.message || 'Invalid WhatsApp alert settings.' });
+        return;
+      }
+      if (parsed.data.webhookUrl && !/^https?:\/\//i.test(parsed.data.webhookUrl)) {
+        res.status(400).json({ error: 'Webhook URL must begin with http:// or https://.' });
+        return;
+      }
+
+      const nextStatus = saveWhatsAppAlertConfig(parsed.data, DEFAULT_RESTAURANT_ID);
+      writeEleganceAudit({
+        actorUserId: req.authUser!.id,
+        actorRole: req.eleganceRole,
+        action: 'WHATSAPP_ALERT_SETTINGS_UPDATED',
+        targetType: 'whatsapp_alert_config',
+        metadata: { provider: nextStatus.provider, ownerPhone: nextStatus.ownerPhone },
+        req,
+      });
+      res.json({ ok: true, config: nextStatus });
+    }
+  );
+
+  app.post(
+    '/api/admin/restaurant/whatsapp-alerts/test',
+    requireAuth,
+    requireEleganceStrictRole(['OWNER', 'ADMIN']),
+    async (req: EleganceAuthedRequest, res) => {
+      const result = await dispatchWhatsAppAlert({
+        kind: 'TEST',
+        title: 'WhatsApp Auth Alerts Test',
+        message: [
+          '*ÉLÉGANCE RESTAURANT · Test Alert*',
+          `Admin ${req.authUser?.full_name || 'Krishna'} triggered a live WhatsApp verification alert.`,
+          `Time (IST): ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`,
+        ].join('\n'),
+        referenceId: req.authUser?.id || null,
+      });
+      res.json(result);
     }
   );
 
