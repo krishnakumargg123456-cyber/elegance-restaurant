@@ -8,3 +8,7 @@ coverage/
 !.env.example
 .sanju-secret
 sanju.db*
+
+.vercel
+
+.vercel
