@@ -494,7 +494,11 @@ export function registerAuthRoutes(app: Express): void {
         )
         .get() as { cnt: number }
     ).cnt;
-    const publishableKey = process.env.VITE_CLERK_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || '';
+    const publishableKey =
+      process.env.VITE_CLERK_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+      process.env.CLERK_PUBLISHABLE_KEY ||
+      '';
     res.json({
       superAdminClaimed: superAdminCount > 0,
       pilotOwnerClaimed: pilotOwnerCount > 0,

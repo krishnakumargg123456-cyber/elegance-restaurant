@@ -253,7 +253,10 @@ export function registerEleganceAuthRoutes(app: Express): void {
       .prepare(`SELECT id FROM users WHERE role = 'OWNER' AND COALESCE(is_active, 1) = 1 LIMIT 1`)
       .get();
     const publishableKey =
-      process.env.VITE_CLERK_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY || '';
+      process.env.VITE_CLERK_PUBLISHABLE_KEY ||
+      process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+      process.env.CLERK_PUBLISHABLE_KEY ||
+      '';
     res.json({
       ownerProvisioned: Boolean(ownerRow),
       clerkConfigured: Boolean(process.env.CLERK_SECRET_KEY && publishableKey),
